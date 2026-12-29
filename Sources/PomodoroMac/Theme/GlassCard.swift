@@ -502,7 +502,7 @@ final class PillButton: NSControl {
     }
     var allowsHorizontalExpansion: Bool = false {
         didSet {
-            setContentHuggingPriority(allowsHorizontalExpansion ? .defaultLow : .required, for: .horizontal)
+            setContentHuggingPriority(allowsHorizontalExpansion ? NSLayoutConstraint.Priority(1) : .required, for: .horizontal)
         }
     }
     var onClick: (() -> Void)?

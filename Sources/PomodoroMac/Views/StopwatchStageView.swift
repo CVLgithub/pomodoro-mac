@@ -77,6 +77,7 @@ final class StopwatchStageView: NSView {
         let controls = NSStackView(views: [stopButton, primaryButton])
         controls.orientation = .horizontal
         controls.alignment = .centerY
+        controls.distribution = .fill
         controls.spacing = 8
 
         NSLayoutConstraint.activate([

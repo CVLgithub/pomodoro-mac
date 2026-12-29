@@ -270,6 +270,7 @@ final class TimerStageView: NSView {
         let controlsRow = NSStackView(views: [leftRoundButton, primaryButton, rightRoundButton])
         controlsRow.orientation = .horizontal
         controlsRow.alignment = .centerY
+        controlsRow.distribution = .fill
         controlsRow.spacing = 8
 
         NSLayoutConstraint.activate([

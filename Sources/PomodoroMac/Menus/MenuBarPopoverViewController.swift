@@ -113,6 +113,7 @@ final class MenuBarPopoverViewController: NSViewController {
         let topBar = NSStackView(views: [tabSegmented, syncBtn, openBtn])
         topBar.orientation = .horizontal
         topBar.alignment = .centerY
+        topBar.distribution = .fill
         topBar.spacing = 6
 
         // Hero clock
@@ -182,6 +183,7 @@ final class MenuBarPopoverViewController: NSViewController {
         let ctrlRow = NSStackView(views: [stopBtn, primaryBtn, plusFiveBtn])
         ctrlRow.orientation = .horizontal
         ctrlRow.alignment = .centerY
+        ctrlRow.distribution = .fill
         ctrlRow.spacing = 6
 
         let dockInner = NSStackView(views: [assignRow, ctrlRow])

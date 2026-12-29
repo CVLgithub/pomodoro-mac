@@ -124,6 +124,7 @@ final class StatsView: NSView {
         scrollView.drawsBackground = false
         scrollView.hasVerticalScroller = true
         scrollView.autohidesScrollers = true
+        scrollView.scrollerStyle = .overlay
         addSubview(scrollView)
 
         let docView = FlippedClipContentView()
