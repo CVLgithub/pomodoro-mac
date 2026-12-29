@@ -87,7 +87,7 @@ final class GlassCardView: NSView {
         let useGlass = isGlassEnabled && !reduceTransparency && !increaseContrast
 
         effectView.isHidden = !useGlass
-        effectView.material = palette.isDark ? .dark : .hudWindow
+        effectView.material = .hudWindow
         effectView.appearance = NSAppearance(named: palette.isDark ? .darkAqua : .aqua)
 
         CATransaction.begin()

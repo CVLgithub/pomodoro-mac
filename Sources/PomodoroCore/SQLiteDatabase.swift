@@ -6,10 +6,19 @@ private let SQLITE_TRANSIENT = unsafeBitCast(-1, to: sqlite3_destructor_type.sel
 public struct DeleteTagResult: Equatable {
     public let reassignedTaskIds: [String]
     public let reassignedSessionIds: [String]
+
+    public init(reassignedTaskIds: [String], reassignedSessionIds: [String]) {
+        self.reassignedTaskIds = reassignedTaskIds
+        self.reassignedSessionIds = reassignedSessionIds
+    }
 }
 
 public struct DeleteTaskResult: Equatable {
     public let affectedSessionIds: [String]
+
+    public init(affectedSessionIds: [String]) {
+        self.affectedSessionIds = affectedSessionIds
+    }
 }
 
 /// Thread-safe local-first SQLite database with full schema parity to the Pomodoro mobile app.
