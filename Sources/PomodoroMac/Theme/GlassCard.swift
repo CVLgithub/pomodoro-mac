@@ -448,7 +448,7 @@ private final class TabItemButton: NSControl {
             stack.centerXAnchor.constraint(equalTo: centerXAnchor),
             stack.centerYAnchor.constraint(equalTo: centerYAnchor)
         ])
-        setAccessibilityRole(.tab)
+        setAccessibilityRole(.radioButton)
         setAccessibilityLabel(title.isEmpty ? "Einstellungen" : title)
     }
 
@@ -493,7 +493,13 @@ final class PillButton: NSControl {
     var style: Style = .secondary { didSet { applyStyle() } }
     var palette: PomodoroPalette = .palette(for: .nebel) { didSet { applyStyle() } }
     var cornerRadius: CGFloat = 18 { didSet { layer?.cornerRadius = cornerRadius } }
-    var font: NSFont = PomodoroTypography.bodyMedium { didSet { titleLabel.font = font; invalidateIntrinsicContentSize() } }
+    override var font: NSFont? {
+        get { titleLabel.font }
+        set {
+            titleLabel.font = newValue ?? PomodoroTypography.bodyMedium
+            invalidateIntrinsicContentSize()
+        }
+    }
     var allowsHorizontalExpansion: Bool = false {
         didSet {
             setContentHuggingPriority(allowsHorizontalExpansion ? .defaultLow : .required, for: .horizontal)
