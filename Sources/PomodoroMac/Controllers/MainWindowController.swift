@@ -2,16 +2,16 @@ import AppKit
 import PomodoroCore
 
 enum SidebarDestination: String, CaseIterable {
-    case timer
     case stopwatch
+    case timer
     case tasks
     case stats
     case settings
 
     var title: String {
         switch self {
-        case .timer: return "Timer"
         case .stopwatch: return "Stoppuhr"
+        case .timer: return "Timer"
         case .tasks: return "Aufgaben"
         case .stats: return "Statistik"
         case .settings: return "Einstellungen"
@@ -20,8 +20,8 @@ enum SidebarDestination: String, CaseIterable {
 
     var icon: VectorIcons.Name {
         switch self {
-        case .timer: return .timer
         case .stopwatch: return .stopwatch
+        case .timer: return .timer
         case .tasks: return .tasks
         case .stats: return .stats
         case .settings: return .settings
@@ -29,25 +29,20 @@ enum SidebarDestination: String, CaseIterable {
     }
 }
 
-/// Primary macOS application window with sidebar navigation, live mini status pill, toast overlay,
-/// and automated Demo UI screenshot exporter (`--render-demo-screenshots`).
+/// Primary macOS application window styled 1:1 after the Pomodoro Web App:
+/// - Full-bleed `AmbientBackdropView` with the active Farbwelt's three radial glows
+/// - Centered single-column content container (`maxWidth: 520`)
+/// - Floating bottom `GlassTabBarView` (4-tab glass pill + detached circular Settings button)
 final class MainWindowController: NSWindowController, NSWindowDelegate {
     private let state: AppState
     private var destination: SidebarDestination = .timer
 
     private let backdropView = AmbientBackdropView()
-    private let sidebarCard = GlassCardView(cornerRadius: 16)
-    private let brandLabel = NSTextField(labelWithString: "Pomodoro")
-    private let demoPill = NSTextField(labelWithString: "DEMO")
-    private let navStack = NSStackView()
-    private var navButtons: [SidebarDestination: PillButton] = [:]
-    private let miniStatusCard = GlassCardView(cornerRadius: 12)
-    private let miniStatusTitle = NSTextField(labelWithString: "Bereit")
-    private let miniStatusSub = NSTextField(labelWithString: "Heute 0 Min.")
     private let contentHost = NSView()
+    private let tabBar = GlassTabBarView()
 
-    // Toast overlay
-    private let toastCard = GlassCardView(cornerRadius: 12)
+    // Floating toast pill
+    private let toastCard = GlassCardView(cornerRadius: 20)
     private let toastLabel = NSTextField(labelWithString: "")
     private var toastHideWorkItem: DispatchWorkItem?
 
@@ -67,7 +62,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     init(state: AppState) {
         self.state = state
         let win = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 980, height: 680),
+            contentRect: NSRect(x: 0, y: 0, width: 560, height: 780),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
@@ -75,7 +70,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         win.title = "Pomodoro"
         win.titlebarAppearsTransparent = true
         win.titleVisibility = .hidden
-        win.minSize = NSSize(width: 780, height: 540)
+        win.minSize = NSSize(width: 440, height: 640)
         win.isReleasedWhenClosed = false
         win.setFrameAutosaveName("de.cvl.pomodoro-mac.mainWindow")
         win.center()
@@ -95,62 +90,14 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         backdropView.translatesAutoresizingMaskIntoConstraints = false
         window.contentView = backdropView
 
-        sidebarCard.translatesAutoresizingMaskIntoConstraints = false
         contentHost.translatesAutoresizingMaskIntoConstraints = false
-        backdropView.addSubview(sidebarCard)
         backdropView.addSubview(contentHost)
 
-        // Sidebar contents
-        brandLabel.font = NSFont.systemFont(ofSize: 17, weight: .bold)
-        demoPill.font = PomodoroTypography.micro
-        demoPill.alignment = .center
-        demoPill.wantsLayer = true
-        demoPill.layer?.cornerRadius = 6
-
-        let brandRow = NSStackView(views: [brandLabel, demoPill, NSView()])
-        brandRow.orientation = .horizontal
-        brandRow.alignment = .centerY
-        brandRow.spacing = 8
-
-        navStack.orientation = .vertical
-        navStack.alignment = .leading
-        navStack.spacing = 6
-        for dest in SidebarDestination.allCases {
-            let btn = PillButton(title: dest.title, icon: VectorIcons.icon(dest.icon, size: 15), style: .subtle) { [weak self] in
-                self?.go(to: dest)
-            }
-            btn.cornerRadius = 10
-            btn.translatesAutoresizingMaskIntoConstraints = false
-            navButtons[dest] = btn
-            navStack.addArrangedSubview(btn)
-            btn.widthAnchor.constraint(equalTo: navStack.widthAnchor).isActive = true
-            btn.heightAnchor.constraint(equalToConstant: 36).isActive = true
+        tabBar.onSelect = { [weak self] dest in
+            self?.go(to: dest)
         }
+        backdropView.addSubview(tabBar)
 
-        // Live mini-status card at sidebar bottom
-        miniStatusTitle.font = PomodoroTypography.cardTitle
-        miniStatusSub.font = PomodoroTypography.meta
-        let miniStack = NSStackView(views: [miniStatusTitle, miniStatusSub])
-        miniStack.orientation = .vertical
-        miniStack.alignment = .leading
-        miniStack.spacing = 2
-        miniStack.translatesAutoresizingMaskIntoConstraints = false
-        miniStatusCard.addSubview(miniStack)
-        NSLayoutConstraint.activate([
-            miniStack.leadingAnchor.constraint(equalTo: miniStatusCard.leadingAnchor, constant: 12),
-            miniStack.trailingAnchor.constraint(equalTo: miniStatusCard.trailingAnchor, constant: -12),
-            miniStack.topAnchor.constraint(equalTo: miniStatusCard.topAnchor, constant: 10),
-            miniStack.bottomAnchor.constraint(equalTo: miniStatusCard.bottomAnchor, constant: -10)
-        ])
-
-        let sidebarInner = NSStackView(views: [brandRow, navStack, NSView(), miniStatusCard])
-        sidebarInner.orientation = .vertical
-        sidebarInner.alignment = .leading
-        sidebarInner.spacing = 16
-        sidebarInner.translatesAutoresizingMaskIntoConstraints = false
-        sidebarCard.addSubview(sidebarInner)
-
-        // Toast overlay
         toastCard.translatesAutoresizingMaskIntoConstraints = false
         toastCard.isHidden = true
         toastLabel.font = PomodoroTypography.bodyMedium
@@ -158,26 +105,30 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         toastCard.addSubview(toastLabel)
         backdropView.addSubview(toastCard)
 
+        let preferredContentWidth = contentHost.widthAnchor.constraint(equalToConstant: 520)
+        preferredContentWidth.priority = .defaultHigh
+
+        let preferredTabWidth = tabBar.widthAnchor.constraint(equalToConstant: 488)
+        preferredTabWidth.priority = .defaultHigh
+
         NSLayoutConstraint.activate([
-            sidebarCard.leadingAnchor.constraint(equalTo: backdropView.leadingAnchor, constant: 12),
-            sidebarCard.topAnchor.constraint(equalTo: backdropView.topAnchor, constant: 12),
-            sidebarCard.bottomAnchor.constraint(equalTo: backdropView.bottomAnchor, constant: -12),
-            sidebarCard.widthAnchor.constraint(equalToConstant: 214),
+            contentHost.centerXAnchor.constraint(equalTo: backdropView.centerXAnchor),
+            contentHost.topAnchor.constraint(equalTo: backdropView.topAnchor, constant: 28),
+            contentHost.bottomAnchor.constraint(equalTo: tabBar.topAnchor, constant: -4),
+            contentHost.leadingAnchor.constraint(greaterThanOrEqualTo: backdropView.leadingAnchor, constant: 8),
+            contentHost.trailingAnchor.constraint(lessThanOrEqualTo: backdropView.trailingAnchor, constant: -8),
+            contentHost.widthAnchor.constraint(lessThanOrEqualToConstant: 520),
+            preferredContentWidth,
 
-            sidebarInner.leadingAnchor.constraint(equalTo: sidebarCard.leadingAnchor, constant: 12),
-            sidebarInner.trailingAnchor.constraint(equalTo: sidebarCard.trailingAnchor, constant: -12),
-            sidebarInner.topAnchor.constraint(equalTo: sidebarCard.topAnchor, constant: 38),
-            sidebarInner.bottomAnchor.constraint(equalTo: sidebarCard.bottomAnchor, constant: -12),
-            navStack.widthAnchor.constraint(equalTo: sidebarInner.widthAnchor),
-            miniStatusCard.widthAnchor.constraint(equalTo: sidebarInner.widthAnchor),
+            tabBar.centerXAnchor.constraint(equalTo: backdropView.centerXAnchor),
+            tabBar.bottomAnchor.constraint(equalTo: backdropView.bottomAnchor, constant: -16),
+            tabBar.leadingAnchor.constraint(greaterThanOrEqualTo: backdropView.leadingAnchor, constant: 16),
+            tabBar.trailingAnchor.constraint(lessThanOrEqualTo: backdropView.trailingAnchor, constant: -16),
+            tabBar.widthAnchor.constraint(lessThanOrEqualToConstant: 488),
+            preferredTabWidth,
 
-            contentHost.leadingAnchor.constraint(equalTo: sidebarCard.trailingAnchor, constant: 8),
-            contentHost.trailingAnchor.constraint(equalTo: backdropView.trailingAnchor),
-            contentHost.topAnchor.constraint(equalTo: backdropView.topAnchor, constant: 12),
-            contentHost.bottomAnchor.constraint(equalTo: backdropView.bottomAnchor),
-
-            toastCard.centerXAnchor.constraint(equalTo: contentHost.centerXAnchor),
-            toastCard.bottomAnchor.constraint(equalTo: backdropView.bottomAnchor, constant: -22),
+            toastCard.centerXAnchor.constraint(equalTo: backdropView.centerXAnchor),
+            toastCard.bottomAnchor.constraint(equalTo: tabBar.topAnchor, constant: -14),
             toastLabel.leadingAnchor.constraint(equalTo: toastCard.leadingAnchor, constant: 16),
             toastLabel.trailingAnchor.constraint(equalTo: toastCard.trailingAnchor, constant: -16),
             toastLabel.topAnchor.constraint(equalTo: toastCard.topAnchor, constant: 10),
@@ -211,6 +162,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 
     func go(to next: SidebarDestination) {
         destination = next
+        tabBar.selected = next
         contentHost.subviews.forEach { $0.removeFromSuperview() }
 
         let targetView: NSView
@@ -230,7 +182,6 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             targetView.bottomAnchor.constraint(equalTo: contentHost.bottomAnchor)
         ])
         refreshCurrentView()
-        updateNavStyles()
     }
 
     func focusQuickAddTask() {
@@ -246,12 +197,10 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     // MARK: - Refresh
 
     @objc private func handleDataChange() {
-        updateMiniStatus()
         refreshCurrentView()
     }
 
     @objc private func handleTick() {
-        updateMiniStatus()
         if destination == .timer { timerView.refresh() }
         if destination == .stopwatch { stopwatchView.refresh() }
     }
@@ -281,44 +230,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         let p = state.palette
         window?.appearance = NSAppearance(named: p.isDark ? .darkAqua : .aqua)
         backdropView.palette = p
-        sidebarCard.palette = p
-        sidebarCard.isGlassEnabled = state.settings.glassEffectsEnabled
-        miniStatusCard.palette = p
-        miniStatusCard.isGlassEnabled = state.settings.glassEffectsEnabled
-        brandLabel.textColor = p.fg
-        demoPill.isHidden = !state.isDemoMode
-        demoPill.textColor = p.accent
-        demoPill.layer?.backgroundColor = p.accent.withAlphaComponent(0.16).cgColor
-
-        updateNavStyles()
-        updateMiniStatus()
+        tabBar.palette = p
+        tabBar.isGlassEnabled = state.settings.glassEffectsEnabled
         refreshCurrentView()
-    }
-
-    private func updateNavStyles() {
-        let p = state.palette
-        for (dest, btn) in navButtons {
-            btn.palette = p
-            btn.style = (dest == destination) ? .primary : .subtle
-        }
-    }
-
-    private func updateMiniStatus() {
-        let p = state.palette
-        let pres = state.menuBarPresentation()
-        miniStatusTitle.textColor = pres.isActive ? p.accent : p.fg
-        miniStatusSub.textColor = p.muted
-
-        if state.timerState.status != .idle {
-            let rem = TimerEngine.remainingSeconds(for: state.timerState)
-            miniStatusTitle.stringValue = "\(state.timerState.activeMode.shortLabel) · \(PomodoroDate.formatDurationClock(rem))"
-        } else if state.stopwatchState.status == .running {
-            let el = StopwatchEngine.totalActiveSeconds(state.stopwatchState)
-            miniStatusTitle.stringValue = "Stoppuhr · \(PomodoroDate.formatElapsedClock(el))"
-        } else {
-            miniStatusTitle.stringValue = "Bereit"
-        }
-        miniStatusSub.stringValue = "Heute: \(PomodoroDate.formatMinutesLong(state.todayFocusMinutes()))"
     }
 
     private func refreshCurrentView() {
@@ -335,10 +249,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 
     func captureDemoScreenshots(to outputDir: URL, popoverView: NSView?, completion: @escaping (Bool) -> Void) {
         try? FileManager.default.createDirectory(at: outputDir, withIntermediateDirectories: true)
-        window?.setFrame(NSRect(x: 100, y: 100, width: 1040, height: 700), display: true)
+        window?.setFrame(NSRect(x: 100, y: 100, width: 560, height: 780), display: true)
         window?.orderFrontRegardless()
 
-        // Start a live running focus timer so screenshots show active progress ring & live menu bar state!
         state.startOrToggleTimer()
 
         let captures: [(String, PomodoroThemeName, SidebarDestination)] = [
@@ -347,7 +260,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             ("03-stopwatch-graphit.png", .graphit, .stopwatch),
             ("04-tasks-nebel.png", .nebel, .tasks),
             ("05-stats-wald.png", .wald, .stats),
-            ("06-settings-taskbar-nebel.png", .nebel, .settings)
+            ("06-settings-nebel.png", .nebel, .settings)
         ]
 
         var allOk = true
@@ -361,18 +274,17 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             }
         }
 
-        // Also snapshot the Menu Bar Popover directly in a crisp host window!
         if let pop = popoverView {
             state.updateSettings { $0.theme = .nebel }
             let host = NSWindow(
-                contentRect: NSRect(x: 120, y: 120, width: 344, height: 508),
+                contentRect: NSRect(x: 120, y: 120, width: 348, height: 508),
                 styleMask: [.borderless],
                 backing: .buffered,
                 defer: false
             )
             host.appearance = NSAppearance(named: .aqua)
             host.contentView = pop
-            pop.frame = NSRect(x: 0, y: 0, width: 344, height: 508)
+            pop.frame = NSRect(x: 0, y: 0, width: 348, height: 508)
             pop.layoutSubtreeIfNeeded()
             host.orderFrontRegardless()
             RunLoop.current.run(until: Date().addingTimeInterval(0.08))

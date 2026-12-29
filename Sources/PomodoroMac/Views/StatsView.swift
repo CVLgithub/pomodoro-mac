@@ -1,10 +1,12 @@
 import AppKit
 import PomodoroCore
 
-/// Interactive CoreGraphics bar chart for Statistics (`Woche`, `Monat`, `Gesamt`).
+/// Exact 1:1 Web App bar chart (`app/(tabs)/stats.tsx`):
+/// Monochrome `palette.fg` bars (`radius: 6`), hour/min value labels above each bar,
+/// weekday/month labels below (current day bold), click bar to drill down into day/month.
 final class StatsBarChartView: NSView {
     var bars: [StatsBar] = [] { didSet { needsDisplay = true } }
-    var selectedKey: String? = nil { didSet { needsDisplay = true } }
+    var period: StatsPeriod = .week { didSet { needsDisplay = true } }
     var palette: PomodoroPalette = .palette(for: .nebel) { didSet { needsDisplay = true } }
     var onSelectBar: ((StatsBar) -> Void)?
 
@@ -12,47 +14,46 @@ final class StatsBarChartView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         guard !bars.isEmpty else { return }
-        let maxMin = max(30, bars.map { $0.minutes }.max() ?? 30)
-        let padTop: CGFloat = 18
-        let padBottom: CGFloat = 24
-        let padX: CGFloat = 10
-        let plotHeight = max(20, bounds.height - padTop - padBottom)
+        let maxMin = max(1, bars.map { $0.minutes }.max() ?? 1)
+        let padTop: CGFloat = 20
+        let padBottom: CGFloat = 22
+        let padX: CGFloat = 8
+        let plotHeight = max(24, bounds.height - padTop - padBottom)
         let plotWidth = max(20, bounds.width - padX * 2)
         let count = CGFloat(bars.count)
-        let gap: CGFloat = bars.count > 14 ? 3 : 10
+        let gap: CGFloat = bars.count > 14 ? 3 : 6
         let barW = max(4, (plotWidth - gap * (count - 1)) / count)
 
-        let labelAttrs: [NSAttributedString.Key: Any] = [
-            .font: PomodoroTypography.micro,
-            .foregroundColor: palette.muted
+        let valAttrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .semibold),
+            .foregroundColor: palette.sub
         ]
-
-        // Baseline
-        palette.hairline.setFill()
-        NSRect(x: padX, y: padTop + plotHeight, width: plotWidth, height: 1).fill()
 
         for (i, bar) in bars.enumerated() {
             let x = padX + CGFloat(i) * (barW + gap)
-            let frac = CGFloat(bar.minutes) / CGFloat(maxMin)
-            let h = bar.minutes > 0 ? max(4, frac * plotHeight) : 2
+            let h: CGFloat = bar.minutes > 0 ? max(4, CGFloat(bar.minutes) / CGFloat(maxMin) * plotHeight) : 4
             let y = padTop + plotHeight - h
             let rect = NSRect(x: x, y: y, width: barW, height: h)
 
-            let color: NSColor
-            if bar.key == selectedKey {
-                color = palette.primaryBg
-            } else if bar.isCurrent {
-                color = palette.accent
-            } else if bar.minutes > 0 {
-                color = palette.accent.withAlphaComponent(0.55)
-            } else {
-                color = palette.track
+            (bar.minutes > 0 ? palette.fg : palette.track).setFill()
+            NSBezierPath(roundedRect: rect, xRadius: min(6, barW / 2), yRadius: min(6, barW / 2)).fill()
+
+            // Value above bar (week & all)
+            if period != .month && bar.minutes > 0 {
+                let text = period == .all
+                    ? (bar.minutes < 60 ? "\(bar.minutes)m" : "\(Int((Double(bar.minutes) / 60.0).rounded()))h")
+                    : PomodoroDate.formatHoursClock(bar.minutes)
+                let s = NSAttributedString(string: text, attributes: valAttrs)
+                let sz = s.size()
+                s.draw(at: NSPoint(x: x + (barW - sz.width) / 2, y: max(0, y - 16)))
             }
-            color.setFill()
-            NSBezierPath(roundedRect: rect, xRadius: min(5, barW / 2), yRadius: min(5, barW / 2)).fill()
 
             if !bar.label.isEmpty {
-                let s = NSAttributedString(string: bar.label, attributes: labelAttrs)
+                let lblAttrs: [NSAttributedString.Key: Any] = [
+                    .font: NSFont.systemFont(ofSize: period == .all ? 11 : 12, weight: bar.isCurrent ? .bold : .medium),
+                    .foregroundColor: bar.isCurrent ? palette.fg : palette.sub
+                ]
+                let s = NSAttributedString(string: bar.label, attributes: lblAttrs)
                 let sz = s.size()
                 s.draw(at: NSPoint(x: x + (barW - sz.width) / 2, y: padTop + plotHeight + 6))
             }
@@ -62,33 +63,29 @@ final class StatsBarChartView: NSView {
     override func mouseDown(with event: NSEvent) {
         guard !bars.isEmpty else { return }
         let pt = convert(event.locationInWindow, from: nil)
-        let padX: CGFloat = 10
+        let padX: CGFloat = 8
         let plotWidth = max(20, bounds.width - padX * 2)
         let step = plotWidth / CGFloat(bars.count)
         let idx = Int((pt.x - padX) / step)
         if idx >= 0 && idx < bars.count {
-            let bar = bars[idx]
-            selectedKey = (selectedKey == bar.key) ? nil : bar.key
-            onSelectBar?(bar)
+            onSelectBar?(bars[idx])
         }
     }
 }
 
-/// Statistics & Session history screen with period comparison, interactive bar chart, tag breakdown, and manual/edit sheets.
+/// Exact 1:1 Web App Statistics screen (`app/(tabs)/stats.tsx`):
+/// - Header: `Statistik` 28pt bold + `44×44` circular primary `+` button
+/// - Glass `WebSegmentedControl` (`Tag` | `Woche` | `Monat` | `Gesamt`)
+/// - Centered hero: `< range >`, HUGE `80pt` bold total (`3:55`), detail subtitle, pill badges (`+124 % ggü. Vorwoche`, `6 Tage in Folge`)
+/// - Monochrome bar chart in `Glass(radius: 30)`, monochrome tag bars in `Glass(radius: 26)`, sessions list in `Glass(radius: 26)`
 final class StatsView: NSView {
     private let state: AppState
     private var period: StatsPeriod = .week
     private var anchor: Date = Date()
-    private var selectedBarKey: String? = nil
 
-    private let headerRow = NSStackView()
     private let titleLabel = NSTextField(labelWithString: "Statistik")
-    private let addSessionBtn = PillButton(title: "Session nachtragen", icon: VectorIcons.icon(.plus, size: 13), style: .primary)
-
-    private let periodSegmented = NSSegmentedControl(labels: ["Tag", "Woche", "Monat", "Gesamt"], trackingMode: .selectOne, target: nil, action: nil)
-    private let prevBtn = PillButton(icon: VectorIcons.icon(.chevronLeft, size: 13), style: .secondary)
-    private let rangeLabel = NSTextField(labelWithString: "")
-    private let nextBtn = PillButton(icon: VectorIcons.icon(.chevronRight, size: 13), style: .secondary)
+    private let addCircleBtn = PillButton(icon: VectorIcons.icon(.plus, size: 18), style: .primary)
+    private let segmented = WebSegmentedControl(labels: ["Tag", "Woche", "Monat", "Gesamt"])
 
     private let scrollView = NSScrollView()
     private let contentStack = NSStackView()
@@ -104,30 +101,24 @@ final class StatsView: NSView {
 
     private func setupUI() {
         titleLabel.font = PomodoroTypography.pageTitle
-        addSessionBtn.onClick = { [weak self] in self?.presentManualSessionSheet() }
+        addCircleBtn.cornerRadius = 22
+        addCircleBtn.toolTip = "Session nachtragen"
+        addCircleBtn.onClick = { [weak self] in self?.presentManualSessionSheet() }
 
+        let headerRow = NSStackView(views: [titleLabel, NSView(), addCircleBtn])
         headerRow.orientation = .horizontal
         headerRow.alignment = .centerY
         headerRow.translatesAutoresizingMaskIntoConstraints = false
-        headerRow.addArrangedSubview(titleLabel)
-        headerRow.addArrangedSubview(NSView())
-        headerRow.addArrangedSubview(addSessionBtn)
         addSubview(headerRow)
 
-        periodSegmented.selectedSegment = 1
-        periodSegmented.target = self
-        periodSegmented.action = #selector(periodChanged)
-
-        prevBtn.onClick = { [weak self] in self?.shift(-1) }
-        nextBtn.onClick = { [weak self] in self?.shift(1) }
-        rangeLabel.font = PomodoroTypography.cardTitle
-
-        let navRow = NSStackView(views: [periodSegmented, NSView(), prevBtn, rangeLabel, nextBtn])
-        navRow.orientation = .horizontal
-        navRow.alignment = .centerY
-        navRow.spacing = 10
-        navRow.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(navRow)
+        segmented.selectedIndex = 1
+        segmented.onSelect = { [weak self] idx in
+            guard idx >= 0 && idx < StatsPeriod.allCases.count else { return }
+            self?.period = StatsPeriod.allCases[idx]
+            self?.anchor = Date()
+            self?.refresh()
+        }
+        addSubview(segmented)
 
         scrollView.translatesAutoresizingMaskIntoConstraints = false
         scrollView.drawsBackground = false
@@ -141,42 +132,45 @@ final class StatsView: NSView {
 
         contentStack.orientation = .vertical
         contentStack.alignment = .leading
-        contentStack.spacing = 16
+        contentStack.spacing = 14
         contentStack.translatesAutoresizingMaskIntoConstraints = false
         docView.addSubview(contentStack)
 
         NSLayoutConstraint.activate([
-            headerRow.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 24),
-            headerRow.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -24),
-            headerRow.topAnchor.constraint(equalTo: topAnchor, constant: 20),
+            addCircleBtn.widthAnchor.constraint(equalToConstant: 44),
+            addCircleBtn.heightAnchor.constraint(equalToConstant: 44),
 
-            navRow.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 24),
-            navRow.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -24),
-            navRow.topAnchor.constraint(equalTo: headerRow.bottomAnchor, constant: 14),
+            headerRow.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
+            headerRow.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -16),
+            headerRow.topAnchor.constraint(equalTo: topAnchor, constant: 8),
+
+            segmented.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
+            segmented.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -16),
+            segmented.topAnchor.constraint(equalTo: headerRow.bottomAnchor, constant: 12),
 
             scrollView.leadingAnchor.constraint(equalTo: leadingAnchor),
             scrollView.trailingAnchor.constraint(equalTo: trailingAnchor),
-            scrollView.topAnchor.constraint(equalTo: navRow.bottomAnchor, constant: 12),
+            scrollView.topAnchor.constraint(equalTo: segmented.bottomAnchor, constant: 8),
             scrollView.bottomAnchor.constraint(equalTo: bottomAnchor),
 
             docView.widthAnchor.constraint(equalTo: scrollView.widthAnchor),
-            contentStack.leadingAnchor.constraint(equalTo: docView.leadingAnchor, constant: 24),
-            contentStack.trailingAnchor.constraint(equalTo: docView.trailingAnchor, constant: -24),
+            contentStack.leadingAnchor.constraint(equalTo: docView.leadingAnchor, constant: 16),
+            contentStack.trailingAnchor.constraint(equalTo: docView.trailingAnchor, constant: -16),
             contentStack.topAnchor.constraint(equalTo: docView.topAnchor, constant: 4),
-            contentStack.bottomAnchor.constraint(equalTo: docView.bottomAnchor, constant: -28)
+            contentStack.bottomAnchor.constraint(equalTo: docView.bottomAnchor, constant: -20)
         ])
     }
 
     func refresh() {
         let p = state.palette
+        let glass = state.settings.glassEffectsEnabled
         let todayKey = PomodoroDate.todayDateKey()
-        titleLabel.textColor = p.fg
-        rangeLabel.textColor = p.fg
-        for b in [addSessionBtn, prevBtn, nextBtn] { b.palette = p }
 
-        rangeLabel.stringValue = StatsCalculator.formatRangeLabel(period: period, anchor: anchor, todayKey: todayKey)
-        prevBtn.isHidden = (period == .all)
-        nextBtn.isHidden = (period == .all)
+        titleLabel.textColor = p.fg
+        addCircleBtn.palette = p
+        segmented.palette = p
+        segmented.isGlassEnabled = glass
+        segmented.selectedIndex = StatsPeriod.allCases.firstIndex(of: period) ?? 1
 
         let range = StatsCalculator.range(for: period, anchor: anchor)
         let filtered = StatsCalculator.filterSessions(state.sessions, in: range)
@@ -189,74 +183,144 @@ final class StatsView: NSView {
             currentMinutes: summary.totalMinutes,
             todayKey: todayKey
         )
+        let canGoForward = (range != nil && range!.endKey < todayKey)
 
         contentStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
 
-        // 1. KPI cards row
-        let deltaText = comparison.flatMap(StatsCalculator.formatPeriodComparison) ?? "\(filtered.count) Sessions"
-        let kpi1 = makeKPICard(title: "Fokuszeit", value: PomodoroDate.formatHoursClock(summary.totalMinutes), subtitle: deltaText)
-        let kpi2 = makeKPICard(title: "Ø pro aktivem Tag", value: PomodoroDate.formatMinutesLong(summary.averageMinutesPerActiveDay), subtitle: "\(summary.activeDays) aktive Tage")
-        let kpi3 = makeKPICard(title: "Fokus-Serie", value: "\(streak) \(streak == 1 ? "Tag" : "Tage")", subtitle: streak > 0 ? "Weiter dranbleiben" : "Starte heute eine Runde")
+        // 1. Centered Hero Block (exact stats.tsx look!)
+        let heroStack = NSStackView()
+        heroStack.orientation = .vertical
+        heroStack.alignment = .centerX
+        heroStack.spacing = 4
+        heroStack.translatesAutoresizingMaskIntoConstraints = false
 
-        let kpiRow = NSStackView(views: [kpi1, kpi2, kpi3])
-        kpiRow.orientation = .horizontal
-        kpiRow.distribution = .fillEqually
-        kpiRow.spacing = 12
-        kpiRow.translatesAutoresizingMaskIntoConstraints = false
-        contentStack.addArrangedSubview(kpiRow)
-        kpiRow.widthAnchor.constraint(equalTo: contentStack.widthAnchor).isActive = true
+        let rangeLbl = NSTextField(labelWithString: StatsCalculator.formatRangeLabel(period: period, anchor: anchor, todayKey: todayKey))
+        rangeLbl.font = NSFont.systemFont(ofSize: 15, weight: .semibold)
+        rangeLbl.textColor = p.fg
 
-        // 2. Bar Chart (for week / month / all)
+        var navViews: [NSView] = []
+        if range != nil {
+            let prev = PillButton(icon: VectorIcons.icon(.chevronLeft, size: 15), style: .subtle) { [weak self] in
+                guard let self = self else { return }
+                self.anchor = StatsCalculator.shiftAnchor(period: self.period, anchor: self.anchor, direction: -1)
+                self.refresh()
+            }
+            prev.palette = p
+            navViews.append(prev)
+        }
+        navViews.append(rangeLbl)
+        if range != nil {
+            let next = PillButton(icon: VectorIcons.icon(.chevronRight, size: 15), style: .subtle) { [weak self] in
+                guard let self = self else { return }
+                self.anchor = StatsCalculator.shiftAnchor(period: self.period, anchor: self.anchor, direction: 1)
+                self.refresh()
+            }
+            next.palette = p
+            next.isEnabled = canGoForward
+            navViews.append(next)
+        }
+        let rangeRow = NSStackView(views: navViews)
+        rangeRow.orientation = .horizontal
+        rangeRow.alignment = .centerY
+        rangeRow.spacing = 8
+        heroStack.addArrangedSubview(rangeRow)
+
+        let totalLbl = NSTextField(labelWithString: "")
+        totalLbl.alignment = .center
+        totalLbl.attributedStringValue = NSAttributedString(
+            string: PomodoroDate.formatHoursClock(summary.totalMinutes),
+            attributes: [
+                .font: PomodoroTypography.statsHero,
+                .foregroundColor: p.fg,
+                .kern: -3.5
+            ]
+        )
+        heroStack.addArrangedSubview(totalLbl)
+
+        let detailText: String
+        if period == .day {
+            if let goalH = state.settings.notifications.dailyFocusGoalHours, goalH > 0 {
+                let gm = Int((goalH * 60).rounded())
+                let pct = Int((Double(summary.totalMinutes) / Double(max(1, gm)) * 100).rounded())
+                detailText = "Stunden · Ziel \(PomodoroDate.formatHoursClock(gm)) · \(pct) %"
+            } else {
+                detailText = "Stunden"
+            }
+        } else if summary.activeDays == 0 {
+            detailText = "Stunden"
+        } else {
+            let dayWord = summary.activeDays == 1 ? "1 aktiver Tag" : "\(summary.activeDays) aktive Tage"
+            detailText = "Stunden · Ø \(PomodoroDate.formatHoursClock(summary.averageMinutesPerActiveDay)) je aktivem Tag · \(dayWord)"
+        }
+        let detailLbl = NSTextField(labelWithString: detailText)
+        detailLbl.font = NSFont.systemFont(ofSize: 15, weight: .medium)
+        detailLbl.textColor = p.sub
+        heroStack.addArrangedSubview(detailLbl)
+
+        // Pill badges (`+124 % ggü. Vorwoche` · `6 Tage in Folge`)
+        var badges: [NSView] = []
+        if let cmp = comparison, let cmpText = StatsCalculator.formatPeriodComparison(cmp) {
+            badges.append(makeBadgePill(text: cmpText, dotColor: (cmp.changePercent ?? 0) > 0 ? p.success : p.sub))
+        }
+        if streak >= 2 {
+            badges.append(makeBadgePill(text: "\(streak) Tage in Folge", dotColor: p.warning))
+        }
+        if !badges.isEmpty {
+            let badgeRow = NSStackView(views: badges)
+            badgeRow.orientation = .horizontal
+            badgeRow.spacing = 8
+            badgeRow.edgeInsets = NSEdgeInsets(top: 6, left: 0, bottom: 2, right: 0)
+            heroStack.addArrangedSubview(badgeRow)
+        }
+
+        contentStack.addArrangedSubview(heroStack)
+        heroStack.widthAnchor.constraint(equalTo: contentStack.widthAnchor).isActive = true
+
+        // 2. Bar chart (`Glass(radius: 30)`)
         let bars = StatsCalculator.buildBars(period: period, anchor: anchor, sessions: state.sessions, todayKey: todayKey)
         if !bars.isEmpty {
-            let chartCard = GlassCardView(cornerRadius: 16)
+            let chartCard = GlassCardView(cornerRadius: 30)
             chartCard.palette = p
-            chartCard.isGlassEnabled = state.settings.glassEffectsEnabled
+            chartCard.isGlassEnabled = glass
             chartCard.translatesAutoresizingMaskIntoConstraints = false
             contentStack.addArrangedSubview(chartCard)
             chartCard.widthAnchor.constraint(equalTo: contentStack.widthAnchor).isActive = true
 
-            let chartTitle = NSTextField(labelWithString: selectedBarInfo(bars: bars) ?? "Verlauf (Balken anklicken für Details)")
-            chartTitle.font = PomodoroTypography.cardTitle
-            chartTitle.textColor = p.sub
-
-            let chartView = StatsBarChartView()
-            chartView.bars = bars
-            chartView.selectedKey = selectedBarKey
-            chartView.palette = p
-            chartView.translatesAutoresizingMaskIntoConstraints = false
-            chartView.onSelectBar = { [weak self] bar in
-                self?.selectedBarKey = (self?.selectedBarKey == bar.key) ? nil : bar.key
-                self?.refresh()
+            let chart = StatsBarChartView()
+            chart.bars = bars
+            chart.period = period
+            chart.palette = p
+            chart.translatesAutoresizingMaskIntoConstraints = false
+            chart.onSelectBar = { [weak self] bar in
+                guard let self = self else { return }
+                if self.period == .all {
+                    let parts = bar.key.split(separator: "-").compactMap { Int($0) }
+                    if parts.count == 2, let date = PomodoroDate.parseDateKey(String(format: "%04d-%02d-01", parts[0], parts[1])) {
+                        self.period = .month
+                        self.anchor = date
+                        self.refresh()
+                    }
+                } else if bar.key <= todayKey, let date = PomodoroDate.parseDateKey(bar.key) {
+                    self.period = .day
+                    self.anchor = date
+                    self.refresh()
+                }
             }
-
-            let cStack = NSStackView(views: [chartTitle, chartView])
-            cStack.orientation = .vertical
-            cStack.alignment = .leading
-            cStack.spacing = 8
-            cStack.translatesAutoresizingMaskIntoConstraints = false
-            chartCard.addSubview(cStack)
-
+            chartCard.addSubview(chart)
             NSLayoutConstraint.activate([
-                cStack.leadingAnchor.constraint(equalTo: chartCard.leadingAnchor, constant: 16),
-                cStack.trailingAnchor.constraint(equalTo: chartCard.trailingAnchor, constant: -16),
-                cStack.topAnchor.constraint(equalTo: chartCard.topAnchor, constant: 14),
-                cStack.bottomAnchor.constraint(equalTo: chartCard.bottomAnchor, constant: -12),
-                chartView.widthAnchor.constraint(equalTo: cStack.widthAnchor),
-                chartView.heightAnchor.constraint(equalToConstant: 160)
+                chart.leadingAnchor.constraint(equalTo: chartCard.leadingAnchor, constant: 12),
+                chart.trailingAnchor.constraint(equalTo: chartCard.trailingAnchor, constant: -12),
+                chart.topAnchor.constraint(equalTo: chartCard.topAnchor, constant: 14),
+                chart.bottomAnchor.constraint(equalTo: chartCard.bottomAnchor, constant: -10),
+                chart.heightAnchor.constraint(equalToConstant: 132)
             ])
         }
 
-        // 3. Tag Distribution
+        // 3. Tag distribution (`Glass(radius: 26)` with monochrome `fg` bars like stats.tsx!)
         if !summary.tags.isEmpty {
-            let tagHeading = NSTextField(labelWithString: "Verteilung nach Tags")
-            tagHeading.font = PomodoroTypography.sectionTitle
-            tagHeading.textColor = p.sub
-            contentStack.addArrangedSubview(tagHeading)
-
-            let tagCard = GlassCardView(cornerRadius: 14)
+            let tagCard = GlassCardView(cornerRadius: 26)
             tagCard.palette = p
-            tagCard.isGlassEnabled = state.settings.glassEffectsEnabled
+            tagCard.isGlassEnabled = glass
             tagCard.translatesAutoresizingMaskIntoConstraints = false
             contentStack.addArrangedSubview(tagCard)
             tagCard.widthAnchor.constraint(equalTo: contentStack.widthAnchor).isActive = true
@@ -264,34 +328,25 @@ final class StatsView: NSView {
             let tStack = NSStackView()
             tStack.orientation = .vertical
             tStack.alignment = .leading
-            tStack.spacing = 10
+            tStack.spacing = 6
             tStack.translatesAutoresizingMaskIntoConstraints = false
             tagCard.addSubview(tStack)
             NSLayoutConstraint.activate([
-                tStack.leadingAnchor.constraint(equalTo: tagCard.leadingAnchor, constant: 16),
-                tStack.trailingAnchor.constraint(equalTo: tagCard.trailingAnchor, constant: -16),
-                tStack.topAnchor.constraint(equalTo: tagCard.topAnchor, constant: 14),
-                tStack.bottomAnchor.constraint(equalTo: tagCard.bottomAnchor, constant: -14)
+                tStack.leadingAnchor.constraint(equalTo: tagCard.leadingAnchor, constant: 18),
+                tStack.trailingAnchor.constraint(equalTo: tagCard.trailingAnchor, constant: -18),
+                tStack.topAnchor.constraint(equalTo: tagCard.topAnchor, constant: 10),
+                tStack.bottomAnchor.constraint(equalTo: tagCard.bottomAnchor, constant: -10)
             ])
 
-            let total = max(1, summary.totalMinutes)
+            let maxTagMin = max(1, summary.tags.map { $0.minutes }.max() ?? 1)
             for entry in summary.tags {
                 let tag = state.tag(by: entry.tagId)
-                let color = tag.flatMap { NSColor.fromHex($0.color) } ?? p.accent
-                let pct = Int((Double(entry.minutes) / Double(total) * 100.0).rounded())
-
-                let dot = ColorDotView(diameter: 10, color: color)
-                let nameLbl = NSTextField(labelWithString: tag?.name ?? "Allgemein")
-                nameLbl.font = PomodoroTypography.bodyMedium
-                nameLbl.textColor = p.fg
-                let valLbl = NSTextField(labelWithString: "\(PomodoroDate.formatMinutesLong(entry.minutes)) (\(pct) %)")
-                valLbl.font = PomodoroTypography.meta
-                valLbl.textColor = p.muted
-
-                let top = NSStackView(views: [dot, nameLbl, NSView(), valLbl])
-                top.orientation = .horizontal
-                top.alignment = .centerY
-                top.spacing = 8
+                let dot = ColorDotView(diameter: 10, color: tag.flatMap { NSColor.fromHex($0.color) } ?? p.muted)
+                let name = NSTextField(labelWithString: tag?.name ?? "Allgemein")
+                name.font = NSFont.systemFont(ofSize: 15, weight: .semibold)
+                name.textColor = p.fg
+                name.lineBreakMode = .byTruncatingTail
+                name.widthAnchor.constraint(equalToConstant: 112).isActive = true
 
                 let track = NSView()
                 track.wantsLayer = true
@@ -301,97 +356,63 @@ final class StatsView: NSView {
                 let fill = NSView()
                 fill.wantsLayer = true
                 fill.layer?.cornerRadius = 3
-                fill.layer?.backgroundColor = color.cgColor
+                fill.layer?.backgroundColor = p.fg.cgColor
                 fill.translatesAutoresizingMaskIntoConstraints = false
                 track.addSubview(fill)
 
-                let rowStack = NSStackView(views: [top, track])
-                rowStack.orientation = .vertical
-                rowStack.alignment = .leading
-                rowStack.spacing = 5
-                tStack.addArrangedSubview(rowStack)
+                let val = NSTextField(labelWithString: PomodoroDate.formatHoursClock(entry.minutes))
+                val.font = NSFont.monospacedDigitSystemFont(ofSize: 15, weight: .regular)
+                val.textColor = p.sub
+                val.alignment = .right
+                val.widthAnchor.constraint(equalToConstant: 46).isActive = true
+
+                let row = NSStackView(views: [dot, name, track, val])
+                row.orientation = .horizontal
+                row.alignment = .centerY
+                row.spacing = 10
+                tStack.addArrangedSubview(row)
 
                 NSLayoutConstraint.activate([
-                    rowStack.widthAnchor.constraint(equalTo: tStack.widthAnchor),
-                    top.widthAnchor.constraint(equalTo: rowStack.widthAnchor),
-                    track.widthAnchor.constraint(equalTo: rowStack.widthAnchor),
+                    row.widthAnchor.constraint(equalTo: tStack.widthAnchor),
+                    row.heightAnchor.constraint(equalToConstant: 36),
                     track.heightAnchor.constraint(equalToConstant: 6),
                     fill.leadingAnchor.constraint(equalTo: track.leadingAnchor),
                     fill.topAnchor.constraint(equalTo: track.topAnchor),
                     fill.bottomAnchor.constraint(equalTo: track.bottomAnchor),
-                    fill.widthAnchor.constraint(equalTo: track.widthAnchor, multiplier: CGFloat(max(0.02, Double(entry.minutes) / Double(total))))
+                    fill.widthAnchor.constraint(equalTo: track.widthAnchor, multiplier: CGFloat(max(0.03, Double(entry.minutes) / Double(maxTagMin))))
                 ])
             }
         }
 
-        // 4. Session list
-        let sessionsHeading = NSTextField(labelWithString: "Sessions (\(filtered.count))")
-        sessionsHeading.font = PomodoroTypography.sectionTitle
-        sessionsHeading.textColor = p.sub
-        contentStack.addArrangedSubview(sessionsHeading)
+        // 4. Sessions list (`Glass(radius: 26)`)
+        let sessHdr = NSTextField(labelWithString: filtered.count == 1 ? "1 Session" : "\(filtered.count) Sessions")
+        sessHdr.font = PomodoroTypography.sectionTitle
+        sessHdr.textColor = p.sub
+        contentStack.addArrangedSubview(sessHdr)
 
-        if filtered.isEmpty {
-            let empty = NSTextField(labelWithString: "Keine Sessions in diesem Zeitraum.")
-            empty.font = PomodoroTypography.body
-            empty.textColor = p.muted
-            contentStack.addArrangedSubview(empty)
-        } else {
-            let sessCard = GlassCardView(cornerRadius: 14)
-            sessCard.palette = p
-            sessCard.isGlassEnabled = state.settings.glassEffectsEnabled
-            sessCard.translatesAutoresizingMaskIntoConstraints = false
-            contentStack.addArrangedSubview(sessCard)
-            sessCard.widthAnchor.constraint(equalTo: contentStack.widthAnchor).isActive = true
+        if !filtered.isEmpty {
+            let sCard = GlassCardView(cornerRadius: 26)
+            sCard.palette = p
+            sCard.isGlassEnabled = glass
+            sCard.translatesAutoresizingMaskIntoConstraints = false
+            contentStack.addArrangedSubview(sCard)
+            sCard.widthAnchor.constraint(equalTo: contentStack.widthAnchor).isActive = true
 
             let sStack = NSStackView()
             sStack.orientation = .vertical
             sStack.alignment = .leading
             sStack.spacing = 0
             sStack.translatesAutoresizingMaskIntoConstraints = false
-            sessCard.addSubview(sStack)
+            sCard.addSubview(sStack)
             NSLayoutConstraint.activate([
-                sStack.leadingAnchor.constraint(equalTo: sessCard.leadingAnchor, constant: 14),
-                sStack.trailingAnchor.constraint(equalTo: sessCard.trailingAnchor, constant: -14),
-                sStack.topAnchor.constraint(equalTo: sessCard.topAnchor, constant: 6),
-                sStack.bottomAnchor.constraint(equalTo: sessCard.bottomAnchor, constant: -6)
+                sStack.leadingAnchor.constraint(equalTo: sCard.leadingAnchor, constant: 18),
+                sStack.trailingAnchor.constraint(equalTo: sCard.trailingAnchor, constant: -14),
+                sStack.topAnchor.constraint(equalTo: sCard.topAnchor, constant: 4),
+                sStack.bottomAnchor.constraint(equalTo: sCard.bottomAnchor, constant: -4)
             ])
 
-            for (idx, session) in filtered.prefix(40).enumerated() {
-                let tag = state.tag(by: session.tagId)
-                let dot = ColorDotView(diameter: 8, color: tag.flatMap { NSColor.fromHex($0.color) } ?? p.accent)
-                let title = NSTextField(labelWithString: session.title)
-                title.font = PomodoroTypography.bodyMedium
-                title.textColor = p.fg
-                title.lineBreakMode = .byTruncatingTail
-
-                let timeRange = "\(PomodoroDate.formatShortDateLabel(session.date)) · \(PomodoroDate.formatTimeLabel(fromISO: session.startTime))–\(PomodoroDate.formatTimeLabel(fromISO: session.endTime)) · \(tag?.name ?? "Allgemein")"
-                let meta = NSTextField(labelWithString: timeRange)
-                meta.font = PomodoroTypography.meta
-                meta.textColor = p.muted
-
-                let left = NSStackView(views: [title, meta])
-                left.orientation = .vertical
-                left.alignment = .leading
-                left.spacing = 2
-
-                let durLbl = NSTextField(labelWithString: PomodoroDate.formatMinutesLong(session.durationMinutes))
-                durLbl.font = PomodoroTypography.bodyMedium
-                durLbl.textColor = p.fg
-
-                let editBtn = PillButton(icon: VectorIcons.icon(.edit, size: 13), style: .subtle) { [weak self] in
-                    self?.presentEditSessionSheet(session)
-                }
-                editBtn.palette = p
-
-                let row = NSStackView(views: [dot, left, NSView(), durLbl, editBtn])
-                row.orientation = .horizontal
-                row.alignment = .centerY
-                row.spacing = 10
-                row.edgeInsets = NSEdgeInsets(top: 8, left: 2, bottom: 8, right: 2)
-                sStack.addArrangedSubview(row)
-                row.widthAnchor.constraint(equalTo: sStack.widthAnchor).isActive = true
-
-                if idx < min(filtered.count, 40) - 1 {
+            for (idx, session) in filtered.prefix(30).enumerated() {
+                if idx > 0 {
                     let sep = NSView()
                     sep.wantsLayer = true
                     sep.layer?.backgroundColor = p.hairline.cgColor
@@ -400,60 +421,70 @@ final class StatsView: NSView {
                     sep.widthAnchor.constraint(equalTo: sStack.widthAnchor).isActive = true
                     sep.heightAnchor.constraint(equalToConstant: 1).isActive = true
                 }
+
+                let tag = state.tag(by: session.tagId)
+                let dot = ColorDotView(diameter: 10, color: tag.flatMap { NSColor.fromHex($0.color) } ?? p.muted)
+                let sTitle = NSTextField(labelWithString: session.title)
+                sTitle.font = NSFont.systemFont(ofSize: 16, weight: .semibold)
+                sTitle.textColor = p.fg
+                sTitle.lineBreakMode = .byTruncatingTail
+
+                let datePrefix = period == .day ? "" : "\(PomodoroDate.formatShortDateLabel(session.date)) · "
+                let sMeta = NSTextField(labelWithString: "\(datePrefix)\(PomodoroDate.formatTimeLabel(fromISO: session.startTime))–\(PomodoroDate.formatTimeLabel(fromISO: session.endTime))")
+                sMeta.font = NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .regular)
+                sMeta.textColor = p.sub
+
+                let copy = NSStackView(views: [sTitle, sMeta])
+                copy.orientation = .vertical
+                copy.alignment = .leading
+                copy.spacing = 1
+
+                let dur = NSTextField(labelWithString: PomodoroDate.formatHoursClock(session.durationMinutes))
+                dur.font = NSFont.monospacedDigitSystemFont(ofSize: 15, weight: .semibold)
+                dur.textColor = p.fg
+
+                let editBtn = PillButton(icon: VectorIcons.icon(.edit, size: 13), style: .subtle) { [weak self] in
+                    self?.presentEditSessionSheet(session)
+                }
+                editBtn.palette = p
+
+                let row = NSStackView(views: [dot, copy, NSView(), dur, editBtn])
+                row.orientation = .horizontal
+                row.alignment = .centerY
+                row.spacing = 10
+                row.edgeInsets = NSEdgeInsets(top: 10, left: 0, bottom: 10, right: 0)
+                sStack.addArrangedSubview(row)
+                row.widthAnchor.constraint(equalTo: sStack.widthAnchor).isActive = true
             }
         }
     }
 
-    private func selectedBarInfo(bars: [StatsBar]) -> String? {
-        guard let key = selectedBarKey, let bar = bars.first(where: { $0.key == key }) else { return nil }
-        return "\(bar.key): \(PomodoroDate.formatMinutesLong(bar.minutes))"
-    }
-
-    private func makeKPICard(title: String, value: String, subtitle: String) -> NSView {
+    private func makeBadgePill(text: String, dotColor: NSColor) -> NSView {
         let p = state.palette
-        let card = GlassCardView(cornerRadius: 14)
-        card.palette = p
-        card.isGlassEnabled = state.settings.glassEffectsEnabled
+        let pill = NSView()
+        pill.wantsLayer = true
+        pill.layer?.cornerRadius = 15
+        pill.layer?.backgroundColor = p.glassInner.cgColor
+        pill.translatesAutoresizingMaskIntoConstraints = false
 
-        let tLbl = NSTextField(labelWithString: title)
-        tLbl.font = PomodoroTypography.meta
-        tLbl.textColor = p.muted
+        let dot = ColorDotView(diameter: 7, color: dotColor)
+        let lbl = NSTextField(labelWithString: text)
+        lbl.font = NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .semibold)
+        lbl.textColor = p.fg
 
-        let vLbl = NSTextField(labelWithString: value)
-        vLbl.font = PomodoroTypography.kpiNumber
-        vLbl.textColor = p.fg
-
-        let sLbl = NSTextField(labelWithString: subtitle)
-        sLbl.font = PomodoroTypography.meta
-        sLbl.textColor = p.sub
-
-        let stack = NSStackView(views: [tLbl, vLbl, sLbl])
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = 4
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        card.addSubview(stack)
+        let row = NSStackView(views: [dot, lbl])
+        row.orientation = .horizontal
+        row.alignment = .centerY
+        row.spacing = 6
+        row.translatesAutoresizingMaskIntoConstraints = false
+        pill.addSubview(row)
         NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 16),
-            stack.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -16),
-            stack.topAnchor.constraint(equalTo: card.topAnchor, constant: 14),
-            stack.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -14)
+            pill.heightAnchor.constraint(equalToConstant: 30),
+            row.leadingAnchor.constraint(equalTo: pill.leadingAnchor, constant: 12),
+            row.trailingAnchor.constraint(equalTo: pill.trailingAnchor, constant: -12),
+            row.centerYAnchor.constraint(equalTo: pill.centerYAnchor)
         ])
-        return card
-    }
-
-    @objc private func periodChanged() {
-        let idx = periodSegmented.selectedSegment
-        guard idx >= 0 && idx < StatsPeriod.allCases.count else { return }
-        period = StatsPeriod.allCases[idx]
-        selectedBarKey = nil
-        refresh()
-    }
-
-    private func shift(_ dir: Int) {
-        anchor = StatsCalculator.shiftAnchor(period: period, anchor: anchor, direction: dir)
-        selectedBarKey = nil
-        refresh()
+        return pill
     }
 
     // MARK: - Manual & Edit Session Sheets

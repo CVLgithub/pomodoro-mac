@@ -26,6 +26,8 @@ enum VectorIcons {
         case edit
         case chevronLeft
         case chevronRight
+        case chevronDown
+        case chevronUp
         case openWindow
         case bell
         case menuBar
@@ -344,6 +346,16 @@ enum VectorIcons {
             p.move(to: NSPoint(x: 5.8, y: 3.4))
             p.line(to: NSPoint(x: 10.4, y: 8.0))
             p.line(to: NSPoint(x: 5.8, y: 12.6))
+            p.stroke()
+        case .chevronDown:
+            p.move(to: NSPoint(x: 3.4, y: 10.2))
+            p.line(to: NSPoint(x: 8.0, y: 5.6))
+            p.line(to: NSPoint(x: 12.6, y: 10.2))
+            p.stroke()
+        case .chevronUp:
+            p.move(to: NSPoint(x: 3.4, y: 5.8))
+            p.line(to: NSPoint(x: 8.0, y: 10.4))
+            p.line(to: NSPoint(x: 12.6, y: 5.8))
             p.stroke()
         case .openWindow:
             let rect = NSBezierPath(roundedRect: NSRect(x: 2.2, y: 2.8, width: 11.6, height: 10.4), xRadius: 2.0, yRadius: 2.0)

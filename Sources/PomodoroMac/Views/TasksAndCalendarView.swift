@@ -1,34 +1,33 @@
 import AppKit
 import PomodoroCore
 
-/// Tasks list (grouped by due date & recurrence) + interactive Month Calendar tab + Task Editor sheet.
+/// Exact 1:1 Web App Tasks & Calendar screen (`app/(tabs)/tasks.tsx`):
+/// - Header: `Aufgaben` 28pt bold + `44×44` circular primary `+` button
+/// - Glass `WebSegmentedControl` (`Liste` | `Kalender`)
+/// - Glass `TaskComposer` (`radius: 26`), horizontal tag filter pills (`radius: 20`)
+/// - Grouped sections (`Überfällig · N` with `Alle auf heute`, `Heute · N`, `Demnächst · N`, `Wiederkehrend · N`, `Ohne Datum · N`)
+/// - Collapsible `Erledigt` glass pill (`radius: 25`)
 final class TasksAndCalendarView: NSView {
     private let state: AppState
     var onStartFocusTask: ((String) -> Void)?
 
     private var showCalendar = false
+    private var showCompleted = false
     private var selectedTagFilterId: String? = nil
     private var calendarMonthAnchor: Date = PomodoroDate.monthStart()
     private var selectedCalendarDateKey: String = PomodoroDate.todayDateKey()
 
-    private let headerStack = NSStackView()
     private let titleLabel = NSTextField(labelWithString: "Aufgaben")
-    private let viewSegmented = NSSegmentedControl(labels: ["Liste", "Kalender"], trackingMode: .selectOne, target: nil, action: nil)
+    private let addCircleButton = PillButton(icon: VectorIcons.icon(.plus, size: 18), style: .primary)
+    private let segmented = WebSegmentedControl(labels: ["Liste", "Kalender"])
 
-    // Quick composer card
-    private let composerCard = GlassCardView(cornerRadius: 14)
-    private let quickTitleField = NSTextField()
-    private let quickTagPopup = NSPopUpButton(frame: .zero, pullsDown: false)
-    private let quickDatePopup = NSPopUpButton(frame: .zero, pullsDown: false)
-    private let quickAddButton = PillButton(title: "Hinzufügen", icon: VectorIcons.icon(.plus, size: 13), style: .primary)
-    private var quickTagIds: [String] = []
-
-    // Tag filter row
-    private let filterRow = NSStackView()
-
-    // Scroll content
     private let scrollView = NSScrollView()
     private let contentStack = NSStackView()
+
+    // Inline quick composer inside scroll content
+    private let composerCard = GlassCardView(cornerRadius: 26)
+    private let quickTitleField = NSTextField()
+    private let quickAddSendBtn = PillButton(icon: VectorIcons.icon(.plus, size: 15), style: .primary)
 
     init(state: AppState) {
         self.state = state
@@ -45,44 +44,49 @@ final class TasksAndCalendarView: NSView {
 
     private func setupUI() {
         titleLabel.font = PomodoroTypography.pageTitle
-        viewSegmented.selectedSegment = 0
-        viewSegmented.target = self
-        viewSegmented.action = #selector(viewModeChanged)
+        addCircleButton.cornerRadius = 22
+        addCircleButton.toolTip = "Neue Aufgabe"
+        addCircleButton.onClick = { [weak self] in self?.presentNewTaskSheet() }
 
-        headerStack.orientation = .horizontal
-        headerStack.alignment = .centerY
-        headerStack.translatesAutoresizingMaskIntoConstraints = false
-        headerStack.addArrangedSubview(titleLabel)
-        headerStack.addArrangedSubview(NSView())
-        headerStack.addArrangedSubview(viewSegmented)
-        addSubview(headerStack)
+        let headerRow = NSStackView(views: [titleLabel, NSView(), addCircleButton])
+        headerRow.orientation = .horizontal
+        headerRow.alignment = .centerY
+        headerRow.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(headerRow)
 
-        // Composer
-        composerCard.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(composerCard)
+        segmented.onSelect = { [weak self] idx in
+            self?.showCalendar = (idx == 1)
+            self?.refresh()
+        }
+        addSubview(segmented)
 
-        quickTitleField.placeholderString = "Neue Aufgabe hinzufügen…"
+        // Setup composer controls once
+        quickTitleField.isBordered = false
+        quickTitleField.drawsBackground = false
+        quickTitleField.focusRingType = .none
         quickTitleField.font = PomodoroTypography.body
+        quickTitleField.placeholderString = "Aufgabe hinzufügen"
         quickTitleField.target = self
         quickTitleField.action = #selector(quickAddSubmit)
         quickTitleField.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        quickTitleField.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
-        quickDatePopup.addItems(withTitles: ["Heute", "Morgen", "In 3 Tagen", "Ohne Datum"])
-        quickAddButton.onClick = { [weak self] in self?.quickAddSubmit() }
+        quickAddSendBtn.cornerRadius = 16
+        quickAddSendBtn.onClick = { [weak self] in self?.quickAddSubmit() }
 
-        let compRow = NSStackView(views: [quickTitleField, quickTagPopup, quickDatePopup, quickAddButton])
-        compRow.orientation = .horizontal
-        compRow.alignment = .centerY
-        compRow.spacing = 8
-        compRow.translatesAutoresizingMaskIntoConstraints = false
-        composerCard.addSubview(compRow)
-
-        filterRow.orientation = .horizontal
-        filterRow.alignment = .centerY
-        filterRow.spacing = 6
-        filterRow.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(filterRow)
+        let compInner = NSStackView(views: [quickTitleField, quickAddSendBtn])
+        compInner.orientation = .horizontal
+        compInner.alignment = .centerY
+        compInner.spacing = 8
+        compInner.translatesAutoresizingMaskIntoConstraints = false
+        composerCard.addSubview(compInner)
+        NSLayoutConstraint.activate([
+            composerCard.heightAnchor.constraint(equalToConstant: 52),
+            quickAddSendBtn.widthAnchor.constraint(equalToConstant: 32),
+            quickAddSendBtn.heightAnchor.constraint(equalToConstant: 32),
+            compInner.leadingAnchor.constraint(equalTo: composerCard.leadingAnchor, constant: 18),
+            compInner.trailingAnchor.constraint(equalTo: composerCard.trailingAnchor, constant: -10),
+            compInner.centerYAnchor.constraint(equalTo: composerCard.centerYAnchor)
+        ])
 
         scrollView.translatesAutoresizingMaskIntoConstraints = false
         scrollView.drawsBackground = false
@@ -96,83 +100,49 @@ final class TasksAndCalendarView: NSView {
 
         contentStack.orientation = .vertical
         contentStack.alignment = .leading
-        contentStack.spacing = 14
+        contentStack.spacing = 12
         contentStack.translatesAutoresizingMaskIntoConstraints = false
         docView.addSubview(contentStack)
 
         NSLayoutConstraint.activate([
-            headerStack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 24),
-            headerStack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -24),
-            headerStack.topAnchor.constraint(equalTo: topAnchor, constant: 20),
+            addCircleButton.widthAnchor.constraint(equalToConstant: 44),
+            addCircleButton.heightAnchor.constraint(equalToConstant: 44),
 
-            composerCard.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 24),
-            composerCard.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -24),
-            composerCard.topAnchor.constraint(equalTo: headerStack.bottomAnchor, constant: 14),
+            headerRow.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
+            headerRow.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -16),
+            headerRow.topAnchor.constraint(equalTo: topAnchor, constant: 8),
 
-            compRow.leadingAnchor.constraint(equalTo: composerCard.leadingAnchor, constant: 14),
-            compRow.trailingAnchor.constraint(equalTo: composerCard.trailingAnchor, constant: -14),
-            compRow.topAnchor.constraint(equalTo: composerCard.topAnchor, constant: 10),
-            compRow.bottomAnchor.constraint(equalTo: composerCard.bottomAnchor, constant: -10),
-            quickTagPopup.widthAnchor.constraint(lessThanOrEqualToConstant: 145),
-            quickDatePopup.widthAnchor.constraint(lessThanOrEqualToConstant: 120),
-
-            filterRow.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 24),
-            filterRow.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -24),
-            filterRow.topAnchor.constraint(equalTo: composerCard.bottomAnchor, constant: 10),
+            segmented.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
+            segmented.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -16),
+            segmented.topAnchor.constraint(equalTo: headerRow.bottomAnchor, constant: 12),
 
             scrollView.leadingAnchor.constraint(equalTo: leadingAnchor),
             scrollView.trailingAnchor.constraint(equalTo: trailingAnchor),
-            scrollView.topAnchor.constraint(equalTo: filterRow.bottomAnchor, constant: 10),
+            scrollView.topAnchor.constraint(equalTo: segmented.bottomAnchor, constant: 12),
             scrollView.bottomAnchor.constraint(equalTo: bottomAnchor),
 
             docView.widthAnchor.constraint(equalTo: scrollView.widthAnchor),
-            contentStack.leadingAnchor.constraint(equalTo: docView.leadingAnchor, constant: 24),
-            contentStack.trailingAnchor.constraint(equalTo: docView.trailingAnchor, constant: -24),
-            contentStack.topAnchor.constraint(equalTo: docView.topAnchor, constant: 6),
-            contentStack.bottomAnchor.constraint(equalTo: docView.bottomAnchor, constant: -24)
+            contentStack.leadingAnchor.constraint(equalTo: docView.leadingAnchor, constant: 16),
+            contentStack.trailingAnchor.constraint(equalTo: docView.trailingAnchor, constant: -16),
+            contentStack.topAnchor.constraint(equalTo: docView.topAnchor, constant: 2),
+            contentStack.bottomAnchor.constraint(equalTo: docView.bottomAnchor, constant: -18)
         ])
     }
 
     func refresh() {
         let p = state.palette
+        let glass = state.settings.glassEffectsEnabled
+
         titleLabel.textColor = p.fg
+        addCircleButton.palette = p
+        segmented.palette = p
+        segmented.isGlassEnabled = glass
+        segmented.selectedIndex = showCalendar ? 1 : 0
+
         composerCard.palette = p
-        composerCard.isGlassEnabled = state.settings.glassEffectsEnabled
-        quickAddButton.palette = p
-
-        // Quick tag popup
-        let prevSelected = quickTagPopup.indexOfSelectedItem >= 0 && quickTagPopup.indexOfSelectedItem < quickTagIds.count
-            ? quickTagIds[quickTagPopup.indexOfSelectedItem]
-            : PomodoroConstants.generalTagID
-        quickTagPopup.removeAllItems()
-        quickTagIds = []
-        for tag in state.activeTags {
-            quickTagIds.append(tag.id)
-            quickTagPopup.addItem(withTitle: tag.name)
-        }
-        if let idx = quickTagIds.firstIndex(of: prevSelected) {
-            quickTagPopup.selectItem(at: idx)
-        }
-
-        // Tag filter chips
-        filterRow.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        let allChip = PillButton(title: "Alle", style: selectedTagFilterId == nil ? .primary : .secondary) { [weak self] in
-            self?.selectedTagFilterId = nil
-            self?.refresh()
-        }
-        allChip.palette = p
-        allChip.cornerRadius = 14
-        filterRow.addArrangedSubview(allChip)
-
-        for tag in state.activeTags.prefix(6) {
-            let chip = PillButton(title: tag.name, style: selectedTagFilterId == tag.id ? .primary : .secondary) { [weak self] in
-                self?.selectedTagFilterId = (self?.selectedTagFilterId == tag.id) ? nil : tag.id
-                self?.refresh()
-            }
-            chip.palette = p
-            chip.cornerRadius = 14
-            filterRow.addArrangedSubview(chip)
-        }
+        composerCard.isGlassEnabled = glass
+        quickTitleField.textColor = p.fg
+        quickAddSendBtn.palette = p
 
         contentStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
         if showCalendar {
@@ -184,94 +154,199 @@ final class TasksAndCalendarView: NSView {
 
     private func buildListContent() {
         let p = state.palette
+        let glass = state.settings.glassEffectsEnabled
         let todayKey = PomodoroDate.todayDateKey()
+
+        // 1. Composer glass card
+        contentStack.addArrangedSubview(composerCard)
+        composerCard.widthAnchor.constraint(equalTo: contentStack.widthAnchor).isActive = true
+
+        // 2. Tag filter chips row
+        let filterScroll = NSScrollView()
+        filterScroll.drawsBackground = false
+        filterScroll.hasHorizontalScroller = false
+        filterScroll.translatesAutoresizingMaskIntoConstraints = false
+        let chipRow = NSStackView()
+        chipRow.orientation = .horizontal
+        chipRow.alignment = .centerY
+        chipRow.spacing = 8
+        chipRow.translatesAutoresizingMaskIntoConstraints = false
+
+        let allBtn = PillButton(title: "Alle", style: selectedTagFilterId == nil ? .primary : .secondary) { [weak self] in
+            self?.selectedTagFilterId = nil
+            self?.refresh()
+        }
+        allBtn.palette = p
+        allBtn.cornerRadius = 18
+        allBtn.font = NSFont.systemFont(ofSize: 13.5, weight: .semibold)
+        chipRow.addArrangedSubview(allBtn)
+
+        for tag in state.activeTags {
+            let isSel = (selectedTagFilterId == tag.id)
+            let chip = PillButton(title: tag.name, style: isSel ? .primary : .secondary) { [weak self] in
+                self?.selectedTagFilterId = isSel ? nil : tag.id
+                self?.refresh()
+            }
+            chip.palette = p
+            chip.cornerRadius = 18
+            chip.font = NSFont.systemFont(ofSize: 13.5, weight: .semibold)
+            chipRow.addArrangedSubview(chip)
+        }
+        filterScroll.documentView = chipRow
+        contentStack.addArrangedSubview(filterScroll)
+        NSLayoutConstraint.activate([
+            filterScroll.widthAnchor.constraint(equalTo: contentStack.widthAnchor),
+            filterScroll.heightAnchor.constraint(equalToConstant: 40)
+        ])
+
+        // 3. Task sections
         let sections = TaskRecurrence.groupTasks(state.tasks, todayKey: todayKey, tagFilterId: selectedTagFilterId)
+        let openSections = sections.filter { $0.kind != .completed }
+        let completedSection = sections.first { $0.kind == .completed }
         let lookup = TaskRecurrence.completionLookup(state.occurrenceCompletions)
 
-        if sections.isEmpty {
-            let empty = NSTextField(labelWithString: "Keine Aufgaben vorhanden. Oben kannst du direkt eine Aufgabe anlegen.")
+        if openSections.isEmpty && completedSection == nil {
+            let empty = NSTextField(labelWithString: "Noch keine Aufgaben. Tippe oben einen Titel ein.")
             empty.font = PomodoroTypography.body
             empty.textColor = p.muted
             contentStack.addArrangedSubview(empty)
             return
         }
 
-        for section in sections {
-            let heading = NSTextField(labelWithString: "\(section.kind.title) (\(section.tasks.count))")
-            heading.font = PomodoroTypography.sectionTitle
-            heading.textColor = section.kind == .overdue ? p.danger : p.sub
-            contentStack.addArrangedSubview(heading)
+        for section in openSections {
+            let headerLbl = NSTextField(labelWithString: "\(section.kind.title) · \(section.tasks.count)")
+            headerLbl.font = PomodoroTypography.sectionTitle
+            headerLbl.textColor = p.sub
 
-            let card = GlassCardView(cornerRadius: 14)
-            card.palette = p
-            card.isGlassEnabled = state.settings.glassEffectsEnabled
-            card.translatesAutoresizingMaskIntoConstraints = false
+            var headerViews: [NSView] = [headerLbl, NSView()]
+            if section.kind == .overdue {
+                let moveBtn = PillButton(title: "Alle auf heute", style: .subtle) { [weak self] in
+                    self?.moveTasksToToday(section.tasks)
+                }
+                moveBtn.palette = p
+                moveBtn.font = NSFont.systemFont(ofSize: 13, weight: .bold)
+                headerViews.append(moveBtn)
+            }
+            let sectionHeader = NSStackView(views: headerViews)
+            sectionHeader.orientation = .horizontal
+            sectionHeader.alignment = .centerY
+            sectionHeader.edgeInsets = NSEdgeInsets(top: 4, left: 8, bottom: 0, right: 8)
+            contentStack.addArrangedSubview(sectionHeader)
+            sectionHeader.widthAnchor.constraint(equalTo: contentStack.widthAnchor).isActive = true
+
+            let card = makeTasksGlassCard(tasks: section.tasks, occurrenceDate: todayKey, lookup: lookup, palette: p, glass: glass)
             contentStack.addArrangedSubview(card)
             card.widthAnchor.constraint(equalTo: contentStack.widthAnchor).isActive = true
+        }
 
-            let rowsStack = NSStackView()
-            rowsStack.orientation = .vertical
-            rowsStack.alignment = .leading
-            rowsStack.spacing = 0
-            rowsStack.translatesAutoresizingMaskIntoConstraints = false
-            card.addSubview(rowsStack)
+        // 4. Collapsible Erledigt pill
+        if let done = completedSection, !done.tasks.isEmpty {
+            let toggleCard = GlassCardView(cornerRadius: 25)
+            toggleCard.palette = p
+            toggleCard.isGlassEnabled = glass
+            toggleCard.translatesAutoresizingMaskIntoConstraints = false
 
+            let toggleBtn = PillButton(
+                title: "Erledigt  (\(done.tasks.count))",
+                icon: VectorIcons.icon(showCompleted ? .chevronUp : .chevronDown, size: 13),
+                style: .subtle
+            ) { [weak self] in
+                self?.showCompleted.toggle()
+                self?.refresh()
+            }
+            toggleBtn.palette = p
+            toggleBtn.allowsHorizontalExpansion = true
+            toggleBtn.translatesAutoresizingMaskIntoConstraints = false
+            toggleCard.addSubview(toggleBtn)
             NSLayoutConstraint.activate([
-                rowsStack.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 12),
-                rowsStack.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -12),
-                rowsStack.topAnchor.constraint(equalTo: card.topAnchor, constant: 6),
-                rowsStack.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -6)
+                toggleCard.heightAnchor.constraint(equalToConstant: 50),
+                toggleBtn.leadingAnchor.constraint(equalTo: toggleCard.leadingAnchor, constant: 8),
+                toggleBtn.trailingAnchor.constraint(equalTo: toggleCard.trailingAnchor, constant: -8),
+                toggleBtn.centerYAnchor.constraint(equalTo: toggleCard.centerYAnchor)
             ])
+            contentStack.addArrangedSubview(toggleCard)
+            toggleCard.widthAnchor.constraint(equalTo: contentStack.widthAnchor).isActive = true
 
-            for (idx, task) in section.tasks.enumerated() {
-                let isDone = TaskRecurrence.isCompleted(task, on: todayKey, lookup: lookup)
-                let row = makeTaskRow(task: task, isDone: isDone, occurrenceDate: todayKey)
-                rowsStack.addArrangedSubview(row)
-                row.widthAnchor.constraint(equalTo: rowsStack.widthAnchor).isActive = true
-
-                if idx < section.tasks.count - 1 {
-                    let sep = NSView()
-                    sep.wantsLayer = true
-                    sep.layer?.backgroundColor = p.hairline.cgColor
-                    sep.translatesAutoresizingMaskIntoConstraints = false
-                    rowsStack.addArrangedSubview(sep)
-                    sep.widthAnchor.constraint(equalTo: rowsStack.widthAnchor).isActive = true
-                    sep.heightAnchor.constraint(equalToConstant: 1).isActive = true
-                }
+            if showCompleted {
+                let card = makeTasksGlassCard(tasks: done.tasks, occurrenceDate: todayKey, lookup: lookup, palette: p, glass: glass)
+                contentStack.addArrangedSubview(card)
+                card.widthAnchor.constraint(equalTo: contentStack.widthAnchor).isActive = true
             }
         }
     }
 
-    private func makeTaskRow(task: PomodoroTask, isDone: Bool, occurrenceDate: String) -> NSView {
+    private func makeTasksGlassCard(
+        tasks: [PomodoroTask],
+        occurrenceDate: String,
+        lookup: [String: TaskOccurrenceCompletion],
+        palette p: PomodoroPalette,
+        glass: Bool
+    ) -> NSView {
+        let card = GlassCardView(cornerRadius: 26)
+        card.palette = p
+        card.isGlassEnabled = glass
+        card.translatesAutoresizingMaskIntoConstraints = false
+
+        let stack = NSStackView()
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 0
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        card.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 12),
+            stack.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -12),
+            stack.topAnchor.constraint(equalTo: card.topAnchor, constant: 4),
+            stack.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -4)
+        ])
+
+        for (idx, task) in tasks.enumerated() {
+            if idx > 0 {
+                let sep = NSView()
+                sep.wantsLayer = true
+                sep.layer?.backgroundColor = p.hairline.cgColor
+                sep.translatesAutoresizingMaskIntoConstraints = false
+                stack.addArrangedSubview(sep)
+                sep.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+                sep.heightAnchor.constraint(equalToConstant: 1).isActive = true
+            }
+            let isDone = TaskRecurrence.isCompleted(task, on: occurrenceDate, lookup: lookup)
+            let row = makeWebTaskRow(task: task, isDone: isDone, occurrenceDate: occurrenceDate)
+            stack.addArrangedSubview(row)
+            row.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+        }
+        return card
+    }
+
+    private func makeWebTaskRow(task: PomodoroTask, isDone: Bool, occurrenceDate: String) -> NSView {
         let p = state.palette
         let checkBtn = PillButton(
-            icon: VectorIcons.icon(isDone ? .check : .circle, size: 14),
-            style: isDone ? .accent : .subtle
+            icon: VectorIcons.icon(isDone ? .check : .circle, size: 16),
+            style: isDone ? .primary : .subtle
         ) { [weak self] in
             self?.state.toggleTaskCompletion(task, on: occurrenceDate)
         }
         checkBtn.palette = p
-        checkBtn.cornerRadius = 12
-        checkBtn.widthAnchor.constraint(equalToConstant: 28).isActive = true
-        checkBtn.heightAnchor.constraint(equalToConstant: 28).isActive = true
+        checkBtn.cornerRadius = 13
+        checkBtn.widthAnchor.constraint(equalToConstant: 26).isActive = true
+        checkBtn.heightAnchor.constraint(equalToConstant: 26).isActive = true
 
         let titleField = NSTextField(labelWithString: task.title)
-        titleField.font = PomodoroTypography.bodyMedium
+        titleField.font = NSFont.systemFont(ofSize: 16, weight: .semibold)
         titleField.textColor = isDone ? p.muted : p.fg
         titleField.lineBreakMode = .byTruncatingTail
 
         let tag = state.tag(by: task.tagId)
-        let dot = ColorDotView(diameter: 8, color: tag.flatMap { NSColor.fromHex($0.color) } ?? p.accent)
-
+        let dot = ColorDotView(diameter: 8, color: tag.flatMap { NSColor.fromHex($0.color) } ?? p.muted)
         var metaParts = [tag?.name ?? "Allgemein"]
         if TaskRecurrence.isRecurring(task) {
-            metaParts.append("Wöchentlich: \(TaskRecurrence.formatDays(task.recurrenceDays))")
+            metaParts.append(TaskRecurrence.formatDays(task.recurrenceDays))
         } else if let date = task.date {
             metaParts.append(PomodoroDate.formatShortDateLabel(date))
         }
         let metaField = NSTextField(labelWithString: metaParts.joined(separator: " · "))
         metaField.font = PomodoroTypography.meta
-        metaField.textColor = p.muted
+        metaField.textColor = p.sub
 
         let metaRow = NSStackView(views: [dot, metaField])
         metaRow.orientation = .horizontal
@@ -283,25 +358,30 @@ final class TasksAndCalendarView: NSView {
         textStack.alignment = .leading
         textStack.spacing = 2
 
-        let focusBtn = PillButton(title: "Fokus", icon: VectorIcons.icon(.play, size: 11), style: .secondary) { [weak self] in
+        let playBtn = PillButton(icon: VectorIcons.icon(.play, size: 12), style: .secondary) { [weak self] in
             self?.state.startFocusOnTask(task.id)
             self?.onStartFocusTask?(task.id)
         }
-        focusBtn.palette = p
-        focusBtn.cornerRadius = 8
-        focusBtn.isHidden = isDone
+        playBtn.palette = p
+        playBtn.cornerRadius = 14
+        playBtn.toolTip = "Im Timer fokussieren"
+        playBtn.isHidden = isDone
+        playBtn.widthAnchor.constraint(equalToConstant: 28).isActive = true
+        playBtn.heightAnchor.constraint(equalToConstant: 28).isActive = true
 
         let editBtn = PillButton(icon: VectorIcons.icon(.edit, size: 13), style: .subtle) { [weak self] in
             self?.presentEditTaskSheet(task)
         }
         editBtn.palette = p
-        editBtn.cornerRadius = 8
+        editBtn.cornerRadius = 14
+        editBtn.widthAnchor.constraint(equalToConstant: 28).isActive = true
+        editBtn.heightAnchor.constraint(equalToConstant: 28).isActive = true
 
-        let row = NSStackView(views: [checkBtn, textStack, NSView(), focusBtn, editBtn])
+        let row = NSStackView(views: [checkBtn, textStack, NSView(), playBtn, editBtn])
         row.orientation = .horizontal
         row.alignment = .centerY
-        row.spacing = 10
-        row.edgeInsets = NSEdgeInsets(top: 8, left: 4, bottom: 8, right: 4)
+        row.spacing = 12
+        row.edgeInsets = NSEdgeInsets(top: 10, left: 6, bottom: 10, right: 4)
         return row
     }
 
@@ -309,178 +389,184 @@ final class TasksAndCalendarView: NSView {
 
     private func buildCalendarContent() {
         let p = state.palette
+        let glass = state.settings.glassEffectsEnabled
         let todayKey = PomodoroDate.todayDateKey()
         let monthStart = PomodoroDate.monthStart(for: calendarMonthAnchor)
         let monthEnd = PomodoroDate.monthEnd(for: calendarMonthAnchor)
-        let startKey = PomodoroDate.formatDateKey(monthStart)
-        let endKey = PomodoroDate.formatDateKey(monthEnd)
         let lookup = TaskRecurrence.completionLookup(state.occurrenceCompletions)
+        let filteredTasks = state.tasks.filter { !$0.isDeleted }
+        let occurrences = TaskRecurrence.resolvedOccurrences(
+            tasks: filteredTasks,
+            from: PomodoroDate.formatDateKey(monthStart),
+            to: PomodoroDate.formatDateKey(monthEnd),
+            lookup: lookup
+        )
+        var counts: [String: Int] = [:]
+        for occ in occurrences { counts[occ.occurrenceDate, default: 0] += 1 }
 
-        let filteredTasks = state.tasks.filter { !$0.isDeleted && (selectedTagFilterId == nil || $0.tagId == selectedTagFilterId) }
-        let occurrences = TaskRecurrence.resolvedOccurrences(tasks: filteredTasks, from: startKey, to: endKey, lookup: lookup)
-        var countsByDate: [String: Int] = [:]
-        for occ in occurrences { countsByDate[occ.occurrenceDate, default: 0] += 1 }
-
-        let calCard = GlassCardView(cornerRadius: 16)
+        let calCard = GlassCardView(cornerRadius: 26)
         calCard.palette = p
-        calCard.isGlassEnabled = state.settings.glassEffectsEnabled
+        calCard.isGlassEnabled = glass
         calCard.translatesAutoresizingMaskIntoConstraints = false
         contentStack.addArrangedSubview(calCard)
         calCard.widthAnchor.constraint(equalTo: contentStack.widthAnchor).isActive = true
 
-        let prevBtn = PillButton(icon: VectorIcons.icon(.chevronLeft, size: 14), style: .secondary) { [weak self] in
+        let prevBtn = PillButton(icon: VectorIcons.icon(.chevronLeft, size: 14), style: .subtle) { [weak self] in
             guard let self = self else { return }
             self.calendarMonthAnchor = StatsCalculator.shiftAnchor(period: .month, anchor: self.calendarMonthAnchor, direction: -1)
             self.refresh()
         }
         prevBtn.palette = p
-        let nextBtn = PillButton(icon: VectorIcons.icon(.chevronRight, size: 14), style: .secondary) { [weak self] in
+        let nextBtn = PillButton(icon: VectorIcons.icon(.chevronRight, size: 14), style: .subtle) { [weak self] in
             guard let self = self else { return }
             self.calendarMonthAnchor = StatsCalculator.shiftAnchor(period: .month, anchor: self.calendarMonthAnchor, direction: 1)
             self.refresh()
         }
         nextBtn.palette = p
         let monthTitle = NSTextField(labelWithString: StatsCalculator.formatRangeLabel(period: .month, anchor: monthStart, todayKey: todayKey))
-        monthTitle.font = PomodoroTypography.sectionTitle
+        monthTitle.font = PomodoroTypography.cardTitle
         monthTitle.textColor = p.fg
 
-        let navRow = NSStackView(views: [prevBtn, monthTitle, nextBtn])
+        let navRow = NSStackView(views: [prevBtn, NSView(), monthTitle, NSView(), nextBtn])
         navRow.orientation = .horizontal
         navRow.alignment = .centerY
-        navRow.spacing = 12
 
-        // Weekday header
-        let weekdayHeader = NSStackView()
-        weekdayHeader.orientation = .horizontal
-        weekdayHeader.distribution = .fillEqually
-        weekdayHeader.spacing = 4
+        let wdRow = NSStackView()
+        wdRow.orientation = .horizontal
+        wdRow.distribution = .fillEqually
         for wd in ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"] {
             let lbl = NSTextField(labelWithString: wd)
             lbl.font = PomodoroTypography.micro
             lbl.alignment = .center
             lbl.textColor = p.muted
-            weekdayHeader.addArrangedSubview(lbl)
+            wdRow.addArrangedSubview(lbl)
         }
 
         let cal = PomodoroDate.calendar
-        let firstWeekday = cal.component(.weekday, from: monthStart) // 1=Sun, 2=Mon..7=Sat
-        let leadingBlanks = (firstWeekday == 1) ? 6 : (firstWeekday - 2)
-        let daysInMonth = cal.range(of: .day, in: .month, for: monthStart)?.count ?? 30
+        let firstWd = cal.component(.weekday, from: monthStart)
+        let blanks = (firstWd == 1) ? 6 : (firstWd - 2)
+        let numDays = cal.range(of: .day, in: .month, for: monthStart)?.count ?? 30
 
         let weeksStack = NSStackView()
         weeksStack.orientation = .vertical
         weeksStack.spacing = 4
-
-        var cellIndex = 0
-        var dayNum = 1
-        while dayNum <= daysInMonth {
-            let weekRow = NSStackView()
-            weekRow.orientation = .horizontal
-            weekRow.distribution = .fillEqually
-            weekRow.spacing = 4
+        var cell = 0
+        var d = 1
+        while d <= numDays {
+            let row = NSStackView()
+            row.orientation = .horizontal
+            row.distribution = .fillEqually
+            row.spacing = 4
             for _ in 0..<7 {
-                if cellIndex < leadingBlanks || dayNum > daysInMonth {
-                    weekRow.addArrangedSubview(NSView())
+                if cell < blanks || d > numDays {
+                    row.addArrangedSubview(NSView())
                 } else {
-                    let currentDay = dayNum
-                    let dateObj = PomodoroDate.addDays(to: monthStart, days: currentDay - 1)
-                    let key = PomodoroDate.formatDateKey(dateObj)
-                    let count = countsByDate[key] ?? 0
-                    let isSelected = (key == selectedCalendarDateKey)
+                    let dayNum = d
+                    let key = PomodoroDate.formatDateKey(PomodoroDate.addDays(to: monthStart, days: dayNum - 1))
+                    let hasTasks = (counts[key] ?? 0) > 0
+                    let isSel = (key == selectedCalendarDateKey)
                     let isToday = (key == todayKey)
-                    let label = count > 0 ? "\(currentDay) · \(count)" : "\(currentDay)"
-                    let btn = PillButton(title: label, style: isSelected ? .primary : (isToday ? .accent : .subtle)) { [weak self] in
+                    let btn = PillButton(title: hasTasks ? "\(dayNum)•" : "\(dayNum)", style: isSel ? .primary : (isToday ? .secondary : .subtle)) { [weak self] in
                         self?.selectedCalendarDateKey = key
                         self?.refresh()
                     }
                     btn.palette = p
-                    btn.cornerRadius = 8
-                    weekRow.addArrangedSubview(btn)
-                    dayNum += 1
+                    btn.cornerRadius = 16
+                    btn.allowsHorizontalExpansion = true
+                    row.addArrangedSubview(btn)
+                    d += 1
                 }
-                cellIndex += 1
+                cell += 1
             }
-            weeksStack.addArrangedSubview(weekRow)
-            weekRow.widthAnchor.constraint(equalTo: weeksStack.widthAnchor).isActive = true
+            weeksStack.addArrangedSubview(row)
+            row.widthAnchor.constraint(equalTo: weeksStack.widthAnchor).isActive = true
         }
 
-        let calInner = NSStackView(views: [navRow, weekdayHeader, weeksStack])
-        calInner.orientation = .vertical
-        calInner.alignment = .leading
-        calInner.spacing = 10
-        calInner.translatesAutoresizingMaskIntoConstraints = false
-        calCard.addSubview(calInner)
-
+        let inner = NSStackView(views: [navRow, wdRow, weeksStack])
+        inner.orientation = .vertical
+        inner.alignment = .leading
+        inner.spacing = 10
+        inner.translatesAutoresizingMaskIntoConstraints = false
+        calCard.addSubview(inner)
         NSLayoutConstraint.activate([
-            calInner.leadingAnchor.constraint(equalTo: calCard.leadingAnchor, constant: 16),
-            calInner.trailingAnchor.constraint(equalTo: calCard.trailingAnchor, constant: -16),
-            calInner.topAnchor.constraint(equalTo: calCard.topAnchor, constant: 14),
-            calInner.bottomAnchor.constraint(equalTo: calCard.bottomAnchor, constant: -14),
-            weekdayHeader.widthAnchor.constraint(equalTo: calInner.widthAnchor),
-            weeksStack.widthAnchor.constraint(equalTo: calInner.widthAnchor)
+            inner.leadingAnchor.constraint(equalTo: calCard.leadingAnchor, constant: 16),
+            inner.trailingAnchor.constraint(equalTo: calCard.trailingAnchor, constant: -16),
+            inner.topAnchor.constraint(equalTo: calCard.topAnchor, constant: 14),
+            inner.bottomAnchor.constraint(equalTo: calCard.bottomAnchor, constant: -14),
+            navRow.widthAnchor.constraint(equalTo: inner.widthAnchor),
+            wdRow.widthAnchor.constraint(equalTo: inner.widthAnchor),
+            weeksStack.widthAnchor.constraint(equalTo: inner.widthAnchor)
         ])
 
-        // Selected Day Tasks
-        let dayHeader = NSTextField(labelWithString: "Aufgaben am \(PomodoroDate.formatShortDateLabel(selectedCalendarDateKey))")
-        dayHeader.font = PomodoroTypography.sectionTitle
-        dayHeader.textColor = p.sub
-        contentStack.addArrangedSubview(dayHeader)
-
         let dayOccs = TaskRecurrence.resolvedOccurrences(tasks: filteredTasks, for: selectedCalendarDateKey, lookup: lookup)
-        if dayOccs.isEmpty {
-            let empty = NSTextField(labelWithString: "Keine Aufgaben für diesen Tag geplant.")
-            empty.font = PomodoroTypography.body
-            empty.textColor = p.muted
-            contentStack.addArrangedSubview(empty)
-        } else {
-            let listCard = GlassCardView(cornerRadius: 14)
-            listCard.palette = p
-            listCard.isGlassEnabled = state.settings.glassEffectsEnabled
-            listCard.translatesAutoresizingMaskIntoConstraints = false
-            contentStack.addArrangedSubview(listCard)
-            listCard.widthAnchor.constraint(equalTo: contentStack.widthAnchor).isActive = true
+        let prefix = selectedCalendarDateKey == todayKey ? "Heute · " : ""
+        let dayHdr = NSTextField(labelWithString: "\(prefix)\(PomodoroDate.formatShortDateLabel(selectedCalendarDateKey)) · \(dayOccs.count)")
+        dayHdr.font = PomodoroTypography.sectionTitle
+        dayHdr.textColor = p.sub
+        contentStack.addArrangedSubview(dayHdr)
 
-            let s = NSStackView()
-            s.orientation = .vertical
-            s.spacing = 0
-            s.translatesAutoresizingMaskIntoConstraints = false
-            listCard.addSubview(s)
-            NSLayoutConstraint.activate([
-                s.leadingAnchor.constraint(equalTo: listCard.leadingAnchor, constant: 12),
-                s.trailingAnchor.constraint(equalTo: listCard.trailingAnchor, constant: -12),
-                s.topAnchor.constraint(equalTo: listCard.topAnchor, constant: 6),
-                s.bottomAnchor.constraint(equalTo: listCard.bottomAnchor, constant: -6)
-            ])
-            for occ in dayOccs {
-                let row = makeTaskRow(task: occ.task, isDone: occ.isCompleted, occurrenceDate: occ.occurrenceDate)
-                s.addArrangedSubview(row)
-                row.widthAnchor.constraint(equalTo: s.widthAnchor).isActive = true
-            }
+        if !dayOccs.isEmpty {
+            let card = makeTasksGlassCard(tasks: dayOccs.map { $0.task }, occurrenceDate: selectedCalendarDateKey, lookup: lookup, palette: p, glass: glass)
+            contentStack.addArrangedSubview(card)
+            card.widthAnchor.constraint(equalTo: contentStack.widthAnchor).isActive = true
         }
     }
 
-    // MARK: - Actions & Edit Sheet
-
-    @objc private func viewModeChanged() {
-        showCalendar = (viewSegmented.selectedSegment == 1)
-        refresh()
-    }
+    // MARK: - Actions & Sheets
 
     @objc private func quickAddSubmit() {
         let title = quickTitleField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty else { return }
-        let tagIdx = quickTagPopup.indexOfSelectedItem
-        let tagId = (tagIdx >= 0 && tagIdx < quickTagIds.count) ? quickTagIds[tagIdx] : PomodoroConstants.generalTagID
-        let todayKey = PomodoroDate.todayDateKey()
-        let dateKey: String?
-        switch quickDatePopup.indexOfSelectedItem {
-        case 0: dateKey = todayKey
-        case 1: dateKey = PomodoroDate.addDays(toDateKey: todayKey, days: 1)
-        case 2: dateKey = PomodoroDate.addDays(toDateKey: todayKey, days: 3)
-        default: dateKey = nil
-        }
-        state.createTask(title: title, date: dateKey, tagId: tagId)
+        state.createTask(title: title, date: nil, tagId: selectedTagFilterId ?? PomodoroConstants.generalTagID)
         quickTitleField.stringValue = ""
+    }
+
+    private func moveTasksToToday(_ tasks: [PomodoroTask]) {
+        let todayKey = PomodoroDate.todayDateKey()
+        for var t in tasks {
+            t.date = todayKey
+            state.updateTask(t)
+        }
+        state.postToast("\(tasks.count) \(tasks.count == 1 ? "Aufgabe" : "Aufgaben") auf heute verschoben")
+    }
+
+    private func presentNewTaskSheet() {
+        let alert = NSAlert()
+        alert.messageText = "Neue Aufgabe"
+        alert.addButton(withTitle: "Erstellen")
+        alert.addButton(withTitle: "Abbrechen")
+
+        let titleField = NSTextField()
+        titleField.placeholderString = "Titel"
+        let dateField = NSTextField(string: PomodoroDate.todayDateKey())
+        dateField.placeholderString = "JJJJ-MM-TT (leer = ohne Datum)"
+        let tagPop = NSPopUpButton(frame: .zero, pullsDown: false)
+        let activeTags = state.activeTags
+        for t in activeTags { tagPop.addItem(withTitle: t.name) }
+
+        let form = NSStackView(views: [
+            NSTextField(labelWithString: "Titel:"), titleField,
+            NSTextField(labelWithString: "Tag:"), tagPop,
+            NSTextField(labelWithString: "Datum (JJJJ-MM-TT):"), dateField
+        ])
+        form.orientation = .vertical
+        form.alignment = .leading
+        form.spacing = 6
+        form.frame = NSRect(x: 0, y: 0, width: 320, height: 155)
+        for v in [titleField, dateField, tagPop] { v.widthAnchor.constraint(equalToConstant: 310).isActive = true }
+        alert.accessoryView = form
+
+        let handle: (NSApplication.ModalResponse) -> Void = { [weak self] resp in
+            guard let self = self, resp == .alertFirstButtonReturn else { return }
+            let rawDate = dateField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            let dateKey: String? = rawDate.isEmpty ? nil : (PomodoroDate.parseDateKey(rawDate) != nil ? rawDate : PomodoroDate.todayDateKey())
+            let tagId = (tagPop.indexOfSelectedItem >= 0 && tagPop.indexOfSelectedItem < activeTags.count)
+                ? activeTags[tagPop.indexOfSelectedItem].id
+                : PomodoroConstants.generalTagID
+            self.state.createTask(title: titleField.stringValue, date: dateKey, tagId: tagId)
+        }
+        if let win = window { alert.beginSheetModal(for: win, completionHandler: handle) }
+        else { handle(alert.runModal()) }
     }
 
     private func presentEditTaskSheet(_ task: PomodoroTask) {
@@ -491,7 +577,6 @@ final class TasksAndCalendarView: NSView {
         alert.addButton(withTitle: "Löschen")
 
         let titleField = NSTextField(string: task.title)
-        titleField.placeholderString = "Titel"
         let dateField = NSTextField(string: task.date ?? "")
         dateField.placeholderString = "JJJJ-MM-TT (leer = ohne Datum)"
 
@@ -524,12 +609,10 @@ final class TasksAndCalendarView: NSView {
         form.alignment = .leading
         form.spacing = 6
         form.frame = NSRect(x: 0, y: 0, width: 340, height: 215)
-        titleField.widthAnchor.constraint(equalToConstant: 330).isActive = true
-        dateField.widthAnchor.constraint(equalToConstant: 330).isActive = true
-        tagPop.widthAnchor.constraint(equalToConstant: 330).isActive = true
+        for v in [titleField, dateField, tagPop] { v.widthAnchor.constraint(equalToConstant: 330).isActive = true }
         alert.accessoryView = form
 
-        let handleResponse: (NSApplication.ModalResponse) -> Void = { [weak self] resp in
+        let handle: (NSApplication.ModalResponse) -> Void = { [weak self] resp in
             guard let self = self else { return }
             if resp == .alertThirdButtonReturn {
                 self.state.deleteTask(task)
@@ -554,11 +637,7 @@ final class TasksAndCalendarView: NSView {
             updated.recurrenceDays = isWeekly ? TaskRecurrence.sortWeekdays(chosenDays) : []
             self.state.updateTask(updated)
         }
-
-        if let win = window {
-            alert.beginSheetModal(for: win, completionHandler: handleResponse)
-        } else {
-            handleResponse(alert.runModal())
-        }
+        if let win = window { alert.beginSheetModal(for: win, completionHandler: handle) }
+        else { handle(alert.runModal()) }
     }
 }

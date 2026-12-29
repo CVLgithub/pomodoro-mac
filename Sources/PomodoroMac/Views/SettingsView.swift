@@ -1,8 +1,108 @@
 import AppKit
 import PomodoroCore
 
-/// Comprehensive Settings screen: Menüleiste & Dock integration, 5 Farbwelten themes, Timer/Notifications,
-/// Tags & Projekte CRUD, Backend Sync / Live-Sync / Sync-Queue / Trash / Demo Mode / Sparkle Updates.
+/// Exact 1:1 Web App `ThemePicker` circular color swatch with bottom-right ambient glow orb & active ring.
+private final class ThemeSwatchButton: NSControl {
+    private let theme: PomodoroThemeName
+    private let swatchPalette: PomodoroPalette
+    private let isSelected: Bool
+    private let activePalette: PomodoroPalette
+    private let onSelect: () -> Void
+
+    init(theme: PomodoroThemeName, isSelected: Bool, activePalette: PomodoroPalette, onSelect: @escaping () -> Void) {
+        self.theme = theme
+        self.swatchPalette = .palette(for: theme)
+        self.isSelected = isSelected
+        self.activePalette = activePalette
+        self.onSelect = onSelect
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+
+        let orb = ThemeOrbView(swatchPalette: swatchPalette, isSelected: isSelected, ringColor: activePalette.fg, borderColor: activePalette.hairline)
+        orb.translatesAutoresizingMaskIntoConstraints = false
+
+        let lbl = NSTextField(labelWithString: theme.label)
+        lbl.font = NSFont.systemFont(ofSize: 13, weight: isSelected ? .bold : .medium)
+        lbl.textColor = activePalette.fg
+        lbl.alignment = .center
+
+        let stack = NSStackView(views: [orb, lbl])
+        stack.orientation = .vertical
+        stack.alignment = .centerX
+        stack.spacing = 6
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stack)
+
+        NSLayoutConstraint.activate([
+            orb.widthAnchor.constraint(equalToConstant: 56),
+            orb.heightAnchor.constraint(equalToConstant: 56),
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: trailingAnchor),
+            stack.topAnchor.constraint(equalTo: topAnchor, constant: 2),
+            stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -2)
+        ])
+        setAccessibilityRole(.radioButton)
+        setAccessibilityLabel(theme.label)
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func mouseUp(with event: NSEvent) {
+        if bounds.contains(convert(event.locationInWindow, from: nil)) {
+            onSelect()
+        }
+    }
+}
+
+private final class ThemeOrbView: NSView {
+    let swatchPalette: PomodoroPalette
+    let isSelected: Bool
+    let ringColor: NSColor
+    let borderColor: NSColor
+
+    init(swatchPalette: PomodoroPalette, isSelected: Bool, ringColor: NSColor, borderColor: NSColor) {
+        self.swatchPalette = swatchPalette
+        self.isSelected = isSelected
+        self.ringColor = ringColor
+        self.borderColor = borderColor
+        super.init(frame: .zero)
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let outer = bounds.insetBy(dx: 1.5, dy: 1.5)
+        if isSelected {
+            let ring = NSBezierPath(ovalIn: outer)
+            ring.lineWidth = 2.0
+            ringColor.setStroke()
+            ring.stroke()
+        }
+
+        let inner = bounds.insetBy(dx: 5, dy: 5)
+        let clip = NSBezierPath(ovalIn: inner)
+        NSGraphicsContext.saveGraphicsState()
+        clip.addClip()
+        swatchPalette.bg.setFill()
+        inner.fill()
+
+        // Bottom-right glow circle matching ThemePicker.tsx
+        let glowRect = NSRect(x: inner.maxX - 24, y: inner.minY - 6, width: 32, height: 32)
+        swatchPalette.glows.0.withAlphaComponent(0.85).setFill()
+        NSBezierPath(ovalIn: glowRect).fill()
+        NSGraphicsContext.restoreGraphicsState()
+
+        let stroke = NSBezierPath(ovalIn: inner)
+        stroke.lineWidth = 1
+        borderColor.setStroke()
+        stroke.stroke()
+    }
+}
+
+/// Web App-styled Settings screen (`app/(tabs)/settings.tsx`):
+/// - `Darstellung` card with the 5 iconic circular `ThemePicker` orbs
+/// - `Menüleiste & Dock` glass list card (macOS taskbar integration!)
+/// - `Timer & Benachrichtigungen`, `Tags & Projekte`, `Synchronisierung`, `Demo & Updates` in `Glass(radius: 26)` cards
 final class SettingsView: NSView {
     private let state: AppState
     private let scrollView = NSScrollView()
@@ -33,7 +133,7 @@ final class SettingsView: NSView {
 
         contentStack.orientation = .vertical
         contentStack.alignment = .leading
-        contentStack.spacing = 18
+        contentStack.spacing = 14
         contentStack.translatesAutoresizingMaskIntoConstraints = false
         docView.addSubview(contentStack)
 
@@ -43,10 +143,10 @@ final class SettingsView: NSView {
             scrollView.topAnchor.constraint(equalTo: topAnchor),
             scrollView.bottomAnchor.constraint(equalTo: bottomAnchor),
             docView.widthAnchor.constraint(equalTo: scrollView.widthAnchor),
-            contentStack.leadingAnchor.constraint(equalTo: docView.leadingAnchor, constant: 24),
-            contentStack.trailingAnchor.constraint(equalTo: docView.trailingAnchor, constant: -24),
-            contentStack.topAnchor.constraint(equalTo: docView.topAnchor, constant: 20),
-            contentStack.bottomAnchor.constraint(equalTo: docView.bottomAnchor, constant: -32)
+            contentStack.leadingAnchor.constraint(equalTo: docView.leadingAnchor, constant: 16),
+            contentStack.trailingAnchor.constraint(equalTo: docView.trailingAnchor, constant: -16),
+            contentStack.topAnchor.constraint(equalTo: docView.topAnchor, constant: 8),
+            contentStack.bottomAnchor.constraint(equalTo: docView.bottomAnchor, constant: -24)
         ])
     }
 
@@ -59,19 +159,47 @@ final class SettingsView: NSView {
         title.textColor = p.fg
         contentStack.addArrangedSubview(title)
 
+        contentStack.addArrangedSubview(buildThemePickerCard())
         contentStack.addArrangedSubview(buildTaskbarSection())
-        contentStack.addArrangedSubview(buildAppearanceSection())
-        contentStack.addArrangedSubview(buildTimerAndNotificationsSection())
+        contentStack.addArrangedSubview(buildTimerSection())
         contentStack.addArrangedSubview(buildTagsSection())
-        contentStack.addArrangedSubview(buildConnectionAndSyncSection())
-        contentStack.addArrangedSubview(buildUpdatesAndDemoSection())
+        contentStack.addArrangedSubview(buildSyncSection())
+        contentStack.addArrangedSubview(buildDemoAndUpdatesSection())
 
         for view in contentStack.arrangedSubviews where view !== title {
             view.widthAnchor.constraint(equalTo: contentStack.widthAnchor).isActive = true
         }
     }
 
-    // MARK: - 1. Menüleiste & Dock (Taskleisten-Integration)
+    // MARK: - 1. Darstellung (Web App circular ThemePicker orbs!)
+
+    private func buildThemePickerCard() -> NSView {
+        let p = state.palette
+        let s = state.settings
+
+        let swatchRow = NSStackView()
+        swatchRow.orientation = .horizontal
+        swatchRow.distribution = .fillEqually
+        swatchRow.spacing = 6
+        for theme in PomodoroThemeName.allCases {
+            let orb = ThemeSwatchButton(theme: theme, isSelected: s.theme == theme, activePalette: p) { [weak self] in
+                self?.state.updateSettings { $0.theme = theme }
+            }
+            swatchRow.addArrangedSubview(orb)
+        }
+
+        let glassToggle = makeToggleRow(
+            title: "Glas-Effekte",
+            subtitle: "Halbtransparente Flächen (respektiert Transparenz reduzieren).",
+            isOn: s.glassEffectsEnabled
+        ) { [weak self] on in
+            self?.state.updateSettings { $0.glassEffectsEnabled = on }
+        }
+
+        return makeGlassGroup(title: "Darstellung", rows: [swatchRow, glassToggle])
+    }
+
+    // MARK: - 2. Menüleiste & Dock (Taskleisten-Integration)
 
     private func buildTaskbarSection() -> NSView {
         let s = state.settings
@@ -79,7 +207,7 @@ final class SettingsView: NSView {
 
         rows.append(makeToggleRow(
             title: "Symbol & Live-Timer in der Menüleiste",
-            subtitle: "Zeigt Fortschrittsring, Restzeit und interaktives Popover rechts oben. App läuft auch bei geschlossenem Fenster weiter.",
+            subtitle: "Fortschrittsring, Restzeit und Popover rechts oben. Läuft auch ohne Fenster weiter.",
             isOn: s.showMenuBarItem
         ) { [weak self] on in
             self?.state.updateSettings { $0.showMenuBarItem = on }
@@ -90,98 +218,60 @@ final class SettingsView: NSView {
         modePop.selectItem(at: MenuBarDisplayMode.allCases.firstIndex(of: s.menuBarDisplayMode) ?? 0)
         modePop.target = self
         modePop.action = #selector(menuBarModeChanged(_:))
-        rows.append(makeControlRow(title: "Menüleisten-Anzeige", subtitle: "Was direkt neben dem Symbol in der Leiste steht", control: modePop))
+        rows.append(makeControlRow(title: "Menüleisten-Anzeige", subtitle: nil, control: modePop))
 
         let dockPop = NSPopUpButton(frame: .zero, pullsDown: false)
         for d in DockBadgeMode.allCases { dockPop.addItem(withTitle: d.label) }
         dockPop.selectItem(at: DockBadgeMode.allCases.firstIndex(of: s.dockBadgeMode) ?? 0)
         dockPop.target = self
         dockPop.action = #selector(dockBadgeModeChanged(_:))
-        rows.append(makeControlRow(title: "Dock-Symbol-Badge", subtitle: "Live-Anzeige direkt am Programm-Symbol im Dock", control: dockPop))
+        rows.append(makeControlRow(title: "Dock-Symbol-Badge", subtitle: nil, control: dockPop))
 
         rows.append(makeToggleRow(
             title: "Dock-Symbol bei geschlossenem Fenster ausblenden",
-            subtitle: "Reiner Menüleisten-Betrieb (nur aktiv, wenn das Menüleisten-Symbol eingeschaltet ist).",
+            subtitle: "Reiner Menüleisten-Betrieb (wenn das Menüleisten-Symbol aktiv ist).",
             isOn: s.hideDockIconWhenClosed
         ) { [weak self] on in
             self?.state.updateSettings { $0.hideDockIconWhenClosed = on }
         })
 
         rows.append(makeToggleRow(
-            title: "Globale Tastenkürzel (⌃⌥⌘P Popover · ⌃⌥⌘S Start/Pause)",
-            subtitle: "Steuert Pomodoro aus jeder anderen App heraus ohne Bedienungshilfen-Freigabe.",
+            title: "Globale Tastenkürzel (⌃⌥⌘P · ⌃⌥⌘S)",
+            subtitle: "Popover umschalten & Timer aus jeder App starten/pausieren.",
             isOn: s.globalHotkeysEnabled
         ) { [weak self] on in
             self?.state.updateSettings { $0.globalHotkeysEnabled = on }
         })
 
-        return makeSectionCard(title: "Menüleiste & Dock", rows: rows)
-    }
-
-    // MARK: - 2. Darstellung (5 Farbwelten + Glas)
-
-    private func buildAppearanceSection() -> NSView {
-        let p = state.palette
-        let s = state.settings
-
-        let themeRow = NSStackView()
-        themeRow.orientation = .horizontal
-        themeRow.spacing = 8
-        for theme in PomodoroThemeName.allCases {
-            let btn = PillButton(title: theme.label, style: s.theme == theme ? .primary : .secondary) { [weak self] in
-                self?.state.updateSettings { $0.theme = theme }
-            }
-            btn.palette = p
-            btn.cornerRadius = 10
-            themeRow.addArrangedSubview(btn)
-        }
-
-        let themeWrap = makeControlRow(title: "Farbwelt", subtitle: "Alle fünf Pomodoro-Farbwelten (nur lokal gespeichert)", control: themeRow)
-        let glassRow = makeToggleRow(
-            title: "Glas-Effekte (NSVisualEffectView)",
-            subtitle: "Halbtransparente Karten. Respektiert automatisch macOS „Transparenz reduzieren“ und „Kontrast erhöhen“.",
-            isOn: s.glassEffectsEnabled
-        ) { [weak self] on in
-            self?.state.updateSettings { $0.glassEffectsEnabled = on }
-        }
-
-        return makeSectionCard(title: "Darstellung", rows: [themeWrap, glassRow])
+        return makeGlassGroup(title: "Menüleiste & Dock", rows: rows)
     }
 
     // MARK: - 3. Timer & Benachrichtigungen
 
-    private func buildTimerAndNotificationsSection() -> NSView {
+    private func buildTimerSection() -> NSView {
         let s = state.settings
         let ts = state.timerState
         var rows: [NSView] = []
 
-        rows.append(makeStepperRow(title: "Fokus-Dauer", value: "\(ts.focusMinutes) Min.", onMinus: { [weak self] in
-            guard let self = self else { return }
-            self.state.setTimerDurations(focus: TimerEngine.stepDurationMinutes(current: ts.focusMinutes, direction: -1))
+        rows.append(makeStepperRow(title: "Fokus", value: "\(ts.focusMinutes) Min.", onMinus: { [weak self] in
+            self?.state.setTimerDurations(focus: TimerEngine.stepDurationMinutes(current: ts.focusMinutes, direction: -1))
         }, onPlus: { [weak self] in
-            guard let self = self else { return }
-            self.state.setTimerDurations(focus: TimerEngine.stepDurationMinutes(current: ts.focusMinutes, direction: 1))
+            self?.state.setTimerDurations(focus: TimerEngine.stepDurationMinutes(current: ts.focusMinutes, direction: 1))
         }))
-
         rows.append(makeStepperRow(title: "Kurze Pause", value: "\(ts.shortBreakMinutes) Min.", onMinus: { [weak self] in
-            guard let self = self else { return }
-            self.state.setTimerDurations(shortBreak: TimerEngine.stepDurationMinutes(current: ts.shortBreakMinutes, direction: -1))
+            self?.state.setTimerDurations(shortBreak: TimerEngine.stepDurationMinutes(current: ts.shortBreakMinutes, direction: -1))
         }, onPlus: { [weak self] in
-            guard let self = self else { return }
-            self.state.setTimerDurations(shortBreak: TimerEngine.stepDurationMinutes(current: ts.shortBreakMinutes, direction: 1))
+            self?.state.setTimerDurations(shortBreak: TimerEngine.stepDurationMinutes(current: ts.shortBreakMinutes, direction: 1))
         }))
-
-        rows.append(makeStepperRow(title: "Lange Pause (nach 4 Runden)", value: "\(ts.longBreakMinutes) Min.", onMinus: { [weak self] in
-            guard let self = self else { return }
-            self.state.setTimerDurations(longBreak: TimerEngine.stepDurationMinutes(current: ts.longBreakMinutes, direction: -1))
+        rows.append(makeStepperRow(title: "Lange Pause", value: "\(ts.longBreakMinutes) Min.", onMinus: { [weak self] in
+            self?.state.setTimerDurations(longBreak: TimerEngine.stepDurationMinutes(current: ts.longBreakMinutes, direction: -1))
         }, onPlus: { [weak self] in
-            guard let self = self else { return }
-            self.state.setTimerDurations(longBreak: TimerEngine.stepDurationMinutes(current: ts.longBreakMinutes, direction: 1))
+            self?.state.setTimerDurations(longBreak: TimerEngine.stepDurationMinutes(current: ts.longBreakMinutes, direction: 1))
         }))
 
         rows.append(makeToggleRow(
-            title: "Automatisch in Pause wechseln",
-            subtitle: "Nach Fokus automatisch Kurze/Lange Pause vorbereiten (wird nie ungefragt gestartet).",
+            title: "Automatisch zu Pausen wechseln",
+            subtitle: "Nach einer Fokus-Session steht direkt die passende Pause bereit.",
             isOn: s.autoSwitchToBreaks
         ) { [weak self] on in
             self?.state.updateSettings { $0.autoSwitchToBreaks = on }
@@ -204,43 +294,30 @@ final class SettingsView: NSView {
         }
         goalPop.target = self
         goalPop.action = #selector(dailyGoalChanged(_:))
-        rows.append(makeControlRow(title: "Tagesziel Fokuszeit", subtitle: "Fortschrittsbalken in Timer, Popover und Menüleiste", control: goalPop))
+        rows.append(makeControlRow(title: "Tagesziel Fokuszeit", subtitle: nil, control: goalPop))
 
         rows.append(makeToggleRow(
-            title: "Mitteilung bei Fokus-Ende",
-            subtitle: "System-Benachrichtigung, wenn eine Fokus-Session abläuft.",
-            isOn: s.notifications.notifyOnFocusEnd
+            title: "Benachrichtigungen & Signalton",
+            subtitle: "Mitteilung und Hinweiston bei Fokus- und Pausen-Ende.",
+            isOn: s.notifications.notifyOnFocusEnd || s.notifications.notifyOnBreakEnd
         ) { [weak self] on in
             NotificationService.shared.requestAuthorizationIfNeeded()
-            self?.state.updateSettings { $0.notifications.notifyOnFocusEnd = on }
+            self?.state.updateSettings {
+                $0.notifications.notifyOnFocusEnd = on
+                $0.notifications.notifyOnBreakEnd = on
+                $0.notifications.playSoundOnEnd = on
+            }
         })
 
         rows.append(makeToggleRow(
-            title: "Mitteilung bei Pausen-Ende",
-            subtitle: "System-Benachrichtigung, wenn eine Pause vorbei ist.",
-            isOn: s.notifications.notifyOnBreakEnd
-        ) { [weak self] on in
-            NotificationService.shared.requestAuthorizationIfNeeded()
-            self?.state.updateSettings { $0.notifications.notifyOnBreakEnd = on }
-        })
-
-        rows.append(makeToggleRow(
-            title: "Signalton abspielen",
-            subtitle: "Kurzer Hinweiston bei Ablauf von Fokus oder Pause.",
-            isOn: s.notifications.playSoundOnEnd
-        ) { [weak self] on in
-            self?.state.updateSettings { $0.notifications.playSoundOnEnd = on }
-        })
-
-        rows.append(makeToggleRow(
-            title: "LaMetric-Webhook beim Tagesziel auslösen",
-            subtitle: "Sendet nach Erreichen des Tagesziels einmalig POST /learned-time/lametric.",
+            title: "LaMetric-Webhook beim Tagesziel",
+            subtitle: "Sendet einmalig POST /learned-time/lametric beim Erreichen.",
             isOn: s.notifications.triggerLaMetricOnDailyGoal
         ) { [weak self] on in
             self?.state.updateSettings { $0.notifications.triggerLaMetricOnDailyGoal = on }
         })
 
-        return makeSectionCard(title: "Timer & Benachrichtigungen", rows: rows)
+        return makeGlassGroup(title: "Timer & Benachrichtigungen", rows: rows)
     }
 
     // MARK: - 4. Tags & Projekte
@@ -249,179 +326,147 @@ final class SettingsView: NSView {
         let p = state.palette
         var rows: [NSView] = []
 
-        let newTagBtn = PillButton(title: "Neuer Tag", icon: VectorIcons.icon(.plus, size: 12), style: .primary) { [weak self] in
+        let newTag = PillButton(title: "Neuer Tag", icon: VectorIcons.icon(.plus, size: 12), style: .primary) { [weak self] in
             self?.presentNewTagSheet()
         }
-        newTagBtn.palette = p
-        let newGroupBtn = PillButton(title: "Neues Projekt", icon: VectorIcons.icon(.plus, size: 12), style: .secondary) { [weak self] in
+        newTag.palette = p
+        let newGrp = PillButton(title: "Neues Projekt", icon: VectorIcons.icon(.plus, size: 12), style: .secondary) { [weak self] in
             self?.presentNewGroupSheet()
         }
-        newGroupBtn.palette = p
-        let btnRow = NSStackView(views: [newTagBtn, newGroupBtn, NSView()])
-        btnRow.orientation = .horizontal
-        btnRow.spacing = 8
-        rows.append(btnRow)
+        newGrp.palette = p
+        let actions = NSStackView(views: [newTag, newGrp, NSView()])
+        actions.orientation = .horizontal
+        actions.spacing = 8
+        rows.append(actions)
 
         for tag in state.tags where !tag.isDeleted {
-            let dot = ColorDotView(diameter: 10, color: NSColor.fromHex(tag.color) ?? p.accent)
-            let groupName = state.tagGroups.first(where: { $0.id == tag.groupId })?.name ?? "Allgemein"
+            let dot = ColorDotView(diameter: 10, color: NSColor.fromHex(tag.color) ?? p.muted)
             let name = NSTextField(labelWithString: "\(tag.name)\(tag.isCompleted ? " (Abgeschlossen)" : "")")
             name.font = PomodoroTypography.bodyMedium
             name.textColor = tag.isCompleted ? p.muted : p.fg
-            let meta = NSTextField(labelWithString: groupName)
-            meta.font = PomodoroTypography.meta
-            meta.textColor = p.muted
 
-            let toggleBtn = PillButton(title: tag.isCompleted ? "Öffnen" : "Abschließen", style: .secondary) { [weak self] in
-                var copy = tag
-                copy.isCompleted.toggle()
-                copy.completedAt = copy.isCompleted ? PomodoroDate.toLocalISOString() : nil
-                self?.state.updateTag(copy)
-            }
-            toggleBtn.palette = p
-            toggleBtn.isHidden = (tag.id == PomodoroConstants.generalTagID)
-
-            let delBtn = PillButton(icon: VectorIcons.icon(.trash, size: 12), style: .danger) { [weak self] in
+            let del = PillButton(icon: VectorIcons.icon(.trash, size: 12), style: .danger) { [weak self] in
                 self?.state.deleteTag(tag)
             }
-            delBtn.palette = p
-            delBtn.isHidden = (tag.id == PomodoroConstants.generalTagID)
+            del.palette = p
+            del.isHidden = (tag.id == PomodoroConstants.generalTagID)
 
-            let row = NSStackView(views: [dot, name, meta, NSView(), toggleBtn, delBtn])
+            let row = NSStackView(views: [dot, name, NSView(), del])
             row.orientation = .horizontal
             row.alignment = .centerY
             row.spacing = 8
             rows.append(row)
         }
 
-        return makeSectionCard(title: "Tags & Projekte", rows: rows)
+        return makeGlassGroup(title: "Tags & Projekte", rows: rows)
     }
 
-    // MARK: - 5. Verbindung & Sync
+    // MARK: - 5. Synchronisierung & Verbindung
 
-    private func buildConnectionAndSyncSection() -> NSView {
+    private func buildSyncSection() -> NSView {
         let p = state.palette
         let s = state.settings
         var rows: [NSView] = []
 
-        backendField.stringValue = s.backendUrl
-        backendField.placeholderString = "http://localhost:3000"
-        backendField.widthAnchor.constraint(equalToConstant: 260).isActive = true
-        let saveUrlBtn = PillButton(title: "Speichern", style: .secondary) { [weak self] in
-            guard let self = self else { return }
-            let clean = self.backendField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !clean.isEmpty else { return }
-            self.state.updateSettings { $0.backendUrl = clean }
-            self.state.postToast("Server-Adresse gespeichert")
+        let syncBtn = PillButton(title: state.isSyncBusy ? "Läuft…" : "Synchronisieren", icon: VectorIcons.icon(.sync, size: 13), style: .primary) { [weak self] in
+            self?.state.syncNow()
         }
-        saveUrlBtn.palette = p
-        let urlControls = NSStackView(views: [backendField, saveUrlBtn])
-        urlControls.spacing = 8
-        rows.append(makeControlRow(title: "Backend-Adresse", subtitle: "Standard: http://localhost:3000", control: urlControls))
-
-        userIdField.stringValue = state.userId ?? ""
-        userIdField.placeholderString = "UUID (wird im macOS-Schlüsselbund gespeichert)"
-        userIdField.widthAnchor.constraint(equalToConstant: 260).isActive = true
-        let saveUidBtn = PillButton(title: "Setzen", style: .secondary) { [weak self] in
-            guard let self = self else { return }
-            switch self.state.setUserId(self.userIdField.stringValue) {
-            case .success: break
-            case .failure(let err): self.state.postToast(err.localizedDescription, isError: true)
-            }
-        }
-        saveUidBtn.palette = p
-        let genUidBtn = PillButton(title: "Neu", style: .subtle) { [weak self] in
-            _ = self?.state.generateNewUserId()
-        }
-        genUidBtn.palette = p
-        let copyUidBtn = PillButton(icon: VectorIcons.icon(.copy, size: 12), style: .subtle) { [weak self] in
-            guard let uid = self?.state.userId, !uid.isEmpty else { return }
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(uid, forType: .string)
-            self?.state.postToast("Benutzer-ID kopiert")
-        }
-        copyUidBtn.palette = p
-        let uidControls = NSStackView(views: [userIdField, saveUidBtn, genUidBtn, copyUidBtn])
-        uidControls.spacing = 6
-        rows.append(makeControlRow(title: "Benutzer-ID (UUID)", subtitle: "Sicher im macOS-Schlüsselbund abgelegt", control: uidControls))
+        syncBtn.palette = p
+        syncBtn.isEnabled = !state.isSyncBusy
+        let pending = state.syncQueue.filter { $0.status != .synced }.count
+        let syncSub = state.lastSyncError
+            ?? (state.lastSyncDate.map { "Zuletzt \(PomodoroDate.formatTimeLabel($0)) · \(pending) ausstehend" } ?? "Ausstehend: \(pending)")
+        rows.append(makeControlRow(title: "Jetzt synchronisieren", subtitle: syncSub, control: syncBtn))
 
         rows.append(makeToggleRow(
             title: "Timer & Stoppuhr live synchronisieren",
-            subtitle: "Gleicht laufende Timer & Stoppuhr alle 3 Sekunden über GET/PUT /timer/live ab.",
+            subtitle: "Gleicht laufende Timer & Stoppuhr alle 3 s über GET/PUT /timer/live ab.",
             isOn: s.liveTimerSyncEnabled
         ) { [weak self] on in
             self?.state.updateSettings { $0.liveTimerSyncEnabled = on }
         })
 
-        let pendingCount = state.syncQueue.filter { $0.status != .synced }.count
-        let syncBtn = PillButton(title: state.isSyncBusy ? "Synchronisiere…" : "Jetzt synchronisieren", icon: VectorIcons.icon(.sync, size: 13), style: .primary) { [weak self] in
-            self?.state.syncNow()
+        backendField.stringValue = s.backendUrl
+        backendField.placeholderString = "http://localhost:3000"
+        backendField.widthAnchor.constraint(equalToConstant: 200).isActive = true
+        let saveUrl = PillButton(title: "Sichern", style: .secondary) { [weak self] in
+            guard let self = self else { return }
+            let clean = self.backendField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !clean.isEmpty else { return }
+            self.state.updateSettings { $0.backendUrl = clean }
+            self.state.postToast("Backend-Adresse gespeichert")
         }
-        syncBtn.palette = p
-        syncBtn.isEnabled = !state.isSyncBusy
-        let clearQBtn = PillButton(title: "Sync-Verlauf leeren", style: .subtle) { [weak self] in
-            self?.state.clearSyncedQueue()
+        saveUrl.palette = p
+        rows.append(makeControlRow(title: "Backend-URL", subtitle: nil, control: NSStackView(views: [backendField, saveUrl])))
+
+        userIdField.stringValue = state.userId ?? ""
+        userIdField.placeholderString = "UUID (Schlüsselbund)"
+        userIdField.widthAnchor.constraint(equalToConstant: 165).isActive = true
+        let setUid = PillButton(title: "OK", style: .secondary) { [weak self] in
+            guard let self = self else { return }
+            if case .failure(let err) = self.state.setUserId(self.userIdField.stringValue) {
+                self.state.postToast(err.localizedDescription, isError: true)
+            }
         }
-        clearQBtn.palette = p
-        let syncSubtitle = state.lastSyncError
-            ?? (state.lastSyncDate.map { "Letzter Abgleich: \(PomodoroDate.formatTimeLabel($0)) · \(pendingCount) ausstehend" } ?? "Ausstehende Übertragungen: \(pendingCount)")
-        rows.append(makeControlRow(title: "Synchronisierung", subtitle: syncSubtitle, control: NSStackView(views: [syncBtn, clearQBtn])))
+        setUid.palette = p
+        let newUid = PillButton(title: "Neu", style: .subtle) { [weak self] in _ = self?.state.generateNewUserId() }
+        newUid.palette = p
+        rows.append(makeControlRow(title: "userId (UUID)", subtitle: nil, control: NSStackView(views: [userIdField, setUid, newUid])))
 
         if !state.deletedSessions.isEmpty {
-            let restoreBtn = PillButton(title: "Letzte wiederherstellen (\(state.deletedSessions.count))", icon: VectorIcons.icon(.restore, size: 12), style: .secondary) { [weak self] in
-                if let first = self?.state.deletedSessions.first {
-                    self?.state.restoreSession(first)
-                }
+            let restoreBtn = PillButton(title: "Wiederherstellen (\(state.deletedSessions.count))", style: .secondary) { [weak self] in
+                if let first = self?.state.deletedSessions.first { self?.state.restoreSession(first) }
             }
             restoreBtn.palette = p
-            rows.append(makeControlRow(title: "Gelöschte Sessions", subtitle: "\(state.deletedSessions.count) Sessions im Papierkorb", control: restoreBtn))
+            rows.append(makeControlRow(title: "Gelöschte Sessions", subtitle: nil, control: restoreBtn))
         }
 
-        return makeSectionCard(title: "Verbindung & Synchronisierung", rows: rows)
+        return makeGlassGroup(title: "Synchronisierung", rows: rows)
     }
 
-    // MARK: - 6. Updates & Demo-Modus
+    // MARK: - 6. Demo & Updates
 
-    private func buildUpdatesAndDemoSection() -> NSView {
+    private func buildDemoAndUpdatesSection() -> NSView {
         let p = state.palette
         var rows: [NSView] = []
 
         rows.append(makeToggleRow(
-            title: "Demo-Modus (erfundene Beispieldaten)",
-            subtitle: "Testet alle Ansichten lokal im Arbeitsspeicher ohne Serververbindung oder Änderung eigener Daten.",
+            title: "Demo-Modus (erfundene Daten)",
+            subtitle: "Alle Ansichten lokal im Arbeitsspeicher testen.",
             isOn: state.isDemoMode
         ) { [weak self] on in
             self?.state.setDemoMode(on)
         })
 
-        let checkBtn = PillButton(title: "Nach Updates suchen…", style: .secondary) {
-            AppUpdater.shared.check()
-        }
+        let checkBtn = PillButton(title: "Prüfen", style: .secondary) { AppUpdater.shared.check() }
         checkBtn.palette = p
         checkBtn.isEnabled = AppUpdater.shared.isAvailable
-        let updateSub = AppUpdater.shared.isAvailable
-            ? "Sparkle 2.9.6 (signierte Updates für macOS 10.15 Catalina)"
-            : "Im App-Bundle aus /Programme aktiv (aktuell ohne Update-Feed gestartet)."
-        rows.append(makeControlRow(title: "App-Updates", subtitle: updateSub, control: checkBtn))
+        rows.append(makeControlRow(
+            title: "App-Updates (Sparkle 2.9.6)",
+            subtitle: AppUpdater.shared.isAvailable ? "Automatische Updates aktiv" : "Nur im installierten App-Bundle aktiv",
+            control: checkBtn
+        ))
 
-        return makeSectionCard(title: "Demo & Updates", rows: rows)
+        return makeGlassGroup(title: "App", rows: rows)
     }
 
-    // MARK: - Reusable Setting Row Builders
+    // MARK: - Glass List Group Helpers
 
-    private func makeSectionCard(title: String, rows: [NSView]) -> NSView {
+    private func makeGlassGroup(title: String, rows: [NSView]) -> NSView {
         let p = state.palette
         let wrap = NSStackView()
         wrap.orientation = .vertical
         wrap.alignment = .leading
-        wrap.spacing = 8
+        wrap.spacing = 6
 
-        let heading = NSTextField(labelWithString: title)
-        heading.font = PomodoroTypography.sectionTitle
-        heading.textColor = p.sub
-        wrap.addArrangedSubview(heading)
+        let hdr = NSTextField(labelWithString: title)
+        hdr.font = PomodoroTypography.sectionTitle
+        hdr.textColor = p.sub
+        let hdrPad = NSStackView(views: [hdr])
+        hdrPad.edgeInsets = NSEdgeInsets(top: 4, left: 8, bottom: 0, right: 8)
+        wrap.addArrangedSubview(hdrPad)
 
-        let card = GlassCardView(cornerRadius: 14)
+        let card = GlassCardView(cornerRadius: 26)
         card.palette = p
         card.isGlassEnabled = state.settings.glassEffectsEnabled
         card.translatesAutoresizingMaskIntoConstraints = false
@@ -435,21 +480,14 @@ final class SettingsView: NSView {
         stack.translatesAutoresizingMaskIntoConstraints = false
         card.addSubview(stack)
         NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 16),
-            stack.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -16),
-            stack.topAnchor.constraint(equalTo: card.topAnchor, constant: 8),
-            stack.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -8)
+            stack.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 18),
+            stack.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -18),
+            stack.topAnchor.constraint(equalTo: card.topAnchor, constant: 6),
+            stack.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -6)
         ])
 
         for (i, row) in rows.enumerated() {
-            let padded = NSStackView(views: [row])
-            padded.orientation = .horizontal
-            padded.edgeInsets = NSEdgeInsets(top: 10, left: 0, bottom: 10, right: 0)
-            stack.addArrangedSubview(padded)
-            padded.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
-            row.widthAnchor.constraint(equalTo: padded.widthAnchor).isActive = true
-
-            if i < rows.count - 1 {
+            if i > 0 {
                 let sep = NSView()
                 sep.wantsLayer = true
                 sep.layer?.backgroundColor = p.hairline.cgColor
@@ -458,25 +496,34 @@ final class SettingsView: NSView {
                 sep.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
                 sep.heightAnchor.constraint(equalToConstant: 1).isActive = true
             }
+            let padded = NSStackView(views: [row])
+            padded.orientation = .horizontal
+            padded.edgeInsets = NSEdgeInsets(top: 10, left: 0, bottom: 10, right: 0)
+            stack.addArrangedSubview(padded)
+            padded.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+            row.widthAnchor.constraint(equalTo: padded.widthAnchor).isActive = true
         }
         return wrap
     }
 
-    private func makeToggleRow(title: String, subtitle: String, isOn: Bool, onChange: @escaping (Bool) -> Void) -> NSView {
-        let toggle = ClosureCheckButton(isOn: isOn, onChange: onChange)
-        return makeControlRow(title: title, subtitle: subtitle, control: toggle)
+    private func makeToggleRow(title: String, subtitle: String?, isOn: Bool, onChange: @escaping (Bool) -> Void) -> NSView {
+        makeControlRow(title: title, subtitle: subtitle, control: ClosureCheckButton(isOn: isOn, onChange: onChange))
     }
 
-    private func makeControlRow(title: String, subtitle: String, control: NSView) -> NSView {
+    private func makeControlRow(title: String, subtitle: String?, control: NSView) -> NSView {
         let p = state.palette
         let t = NSTextField(labelWithString: title)
-        t.font = PomodoroTypography.bodyMedium
+        t.font = NSFont.systemFont(ofSize: 15, weight: .semibold)
         t.textColor = p.fg
-        let sub = NSTextField(wrappingLabelWithString: subtitle)
-        sub.font = PomodoroTypography.meta
-        sub.textColor = p.muted
 
-        let left = NSStackView(views: [t, sub])
+        var leftViews: [NSView] = [t]
+        if let subtitle = subtitle, !subtitle.isEmpty {
+            let sub = NSTextField(wrappingLabelWithString: subtitle)
+            sub.font = PomodoroTypography.meta
+            sub.textColor = p.sub
+            leftViews.append(sub)
+        }
+        let left = NSStackView(views: leftViews)
         left.orientation = .vertical
         left.alignment = .leading
         left.spacing = 2
@@ -492,21 +539,17 @@ final class SettingsView: NSView {
         let p = state.palette
         let minus = PillButton(icon: VectorIcons.icon(.minus, size: 12), style: .secondary, onClick: onMinus)
         let plus = PillButton(icon: VectorIcons.icon(.plus, size: 12), style: .secondary, onClick: onPlus)
-        minus.palette = p
-        plus.palette = p
+        minus.palette = p; minus.cornerRadius = 14
+        plus.palette = p; plus.cornerRadius = 14
         let val = NSTextField(labelWithString: value)
-        val.font = PomodoroTypography.bodyMedium
+        val.font = NSFont.monospacedDigitSystemFont(ofSize: 15, weight: .semibold)
         val.textColor = p.fg
         val.alignment = .center
-        val.widthAnchor.constraint(equalToConstant: 64).isActive = true
-        let ctrl = NSStackView(views: [minus, val, plus])
-        ctrl.orientation = .horizontal
-        ctrl.alignment = .centerY
-        ctrl.spacing = 6
-        return makeControlRow(title: title, subtitle: "Unter 10 Min. in 1er-, darüber in 5er-Schritten", control: ctrl)
+        val.widthAnchor.constraint(equalToConstant: 62).isActive = true
+        return makeControlRow(title: title, subtitle: nil, control: NSStackView(views: [minus, val, plus]))
     }
 
-    // MARK: - Actions & Sheets
+    // MARK: - Actions
 
     @objc private func menuBarModeChanged(_ sender: NSPopUpButton) {
         let idx = sender.indexOfSelectedItem
@@ -533,7 +576,7 @@ final class SettingsView: NSView {
         alert.addButton(withTitle: "Abbrechen")
 
         let nameField = NSTextField()
-        nameField.placeholderString = "z. B. Mathe, Lesen, Projekt…"
+        nameField.placeholderString = "z. B. Mathe, Lesen…"
         let colorPop = NSPopUpButton(frame: .zero, pullsDown: false)
         for hex in TagColorSwatches.hexColors { colorPop.addItem(withTitle: hex) }
         let groupPop = NSPopUpButton(frame: .zero, pullsDown: false)
@@ -597,7 +640,5 @@ private final class ClosureCheckButton: NSButton {
 
     required init?(coder: NSCoder) { fatalError() }
 
-    @objc private func toggled() {
-        onChange(state == .on)
-    }
+    @objc private func toggled() { onChange(state == .on) }
 }
