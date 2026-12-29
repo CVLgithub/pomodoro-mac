@@ -1,0 +1,12 @@
+.DS_Store
+/.build
+/.swiftpm
+/dist
+/demo-screenshots
+*.xcodeproj
+*.xcworkspace
+xcuserdata/
+*.swp
+*.swo
+.env
+.env.*
