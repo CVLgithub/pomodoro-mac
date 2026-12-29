@@ -65,6 +65,8 @@ final class TasksAndCalendarView: NSView {
         quickTitleField.font = PomodoroTypography.body
         quickTitleField.target = self
         quickTitleField.action = #selector(quickAddSubmit)
+        quickTitleField.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        quickTitleField.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
         quickDatePopup.addItems(withTitles: ["Heute", "Morgen", "In 3 Tagen", "Ohne Datum"])
         quickAddButton.onClick = { [weak self] in self?.quickAddSubmit() }

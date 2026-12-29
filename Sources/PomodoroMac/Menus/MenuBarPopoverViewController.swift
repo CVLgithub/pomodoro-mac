@@ -58,13 +58,13 @@ final class MenuBarPopoverViewController: NSViewController {
     init(state: AppState) {
         self.state = state
         super.init(nibName: nil, bundle: nil)
-        preferredContentSize = NSSize(width: 344, height: 488)
+        preferredContentSize = NSSize(width: 344, height: 508)
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
     override func loadView() {
-        backdrop.frame = NSRect(x: 0, y: 0, width: 344, height: 488)
+        backdrop.frame = NSRect(x: 0, y: 0, width: 344, height: 508)
         self.view = backdrop
         setupUI()
         bindNotifications()
@@ -114,9 +114,9 @@ final class MenuBarPopoverViewController: NSViewController {
         ringView.lineWidth = 6
         ringHost.addSubview(ringView)
 
-        clockLabel.font = PomodoroTypography.popoverClock
+        clockLabel.font = NSFont.monospacedDigitSystemFont(ofSize: 32, weight: .light)
         clockLabel.alignment = .center
-        phaseLabel.font = PomodoroTypography.meta
+        phaseLabel.font = PomodoroTypography.micro
         phaseLabel.alignment = .center
 
         let ringCenter = NSStackView(views: [clockLabel, phaseLabel])
@@ -127,12 +127,12 @@ final class MenuBarPopoverViewController: NSViewController {
         ringHost.addSubview(ringCenter)
 
         NSLayoutConstraint.activate([
-            ringHost.widthAnchor.constraint(equalToConstant: 158),
-            ringHost.heightAnchor.constraint(equalToConstant: 130),
+            ringHost.widthAnchor.constraint(equalToConstant: 152),
+            ringHost.heightAnchor.constraint(equalToConstant: 152),
             ringView.centerXAnchor.constraint(equalTo: ringHost.centerXAnchor),
             ringView.centerYAnchor.constraint(equalTo: ringHost.centerYAnchor),
-            ringView.widthAnchor.constraint(equalToConstant: 124),
-            ringView.heightAnchor.constraint(equalToConstant: 124),
+            ringView.widthAnchor.constraint(equalToConstant: 148),
+            ringView.heightAnchor.constraint(equalToConstant: 148),
             ringCenter.centerXAnchor.constraint(equalTo: ringHost.centerXAnchor),
             ringCenter.centerYAnchor.constraint(equalTo: ringHost.centerYAnchor)
         ])

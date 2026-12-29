@@ -113,6 +113,8 @@ final class PillButton: NSControl {
     private let titleLabel = NSTextField(labelWithString: "")
     private let iconView = NSImageView()
     private let stack = NSStackView()
+    private var leadingPadConstraint: NSLayoutConstraint!
+    private var trailingPadConstraint: NSLayoutConstraint!
     private var tracking: NSTrackingArea?
     private var isHovered = false
     private var isPressed = false
@@ -127,6 +129,7 @@ final class PillButton: NSControl {
         set {
             titleLabel.stringValue = newValue
             titleLabel.isHidden = newValue.isEmpty
+            updateHorizontalPadding()
             setAccessibilityLabel(newValue)
             invalidateIntrinsicContentSize()
         }
@@ -137,6 +140,7 @@ final class PillButton: NSControl {
         set {
             iconView.image = newValue
             iconView.isHidden = newValue == nil
+            updateHorizontalPadding()
             invalidateIntrinsicContentSize()
         }
     }
@@ -146,6 +150,16 @@ final class PillButton: NSControl {
             alphaValue = isEnabled ? 1.0 : 0.45
             applyStyle()
         }
+    }
+
+    override var intrinsicContentSize: NSSize {
+        let hPad: CGFloat = titleLabel.isHidden ? 6 : 14
+        let vPad: CGFloat = titleLabel.isHidden ? 6 : 8
+        let stackSize = stack.fittingSize
+        return NSSize(
+            width: max(titleLabel.isHidden ? 26 : 44, stackSize.width + hPad * 2),
+            height: max(titleLabel.isHidden ? 26 : 32, stackSize.height + vPad * 2)
+        )
     }
 
     init(title: String = "", icon: NSImage? = nil, style: Style = .secondary, onClick: (() -> Void)? = nil) {
@@ -159,10 +173,13 @@ final class PillButton: NSControl {
         titleLabel.lineBreakMode = .byTruncatingTail
         titleLabel.stringValue = title
         titleLabel.isHidden = title.isEmpty
+        titleLabel.setContentHuggingPriority(.required, for: .horizontal)
 
         iconView.image = icon
         iconView.isHidden = icon == nil
-        iconView.imageScaling = .scaleProportionallyDown
+        iconView.imageScaling = .scaleNone
+        iconView.setContentHuggingPriority(.required, for: .horizontal)
+        iconView.setContentCompressionResistancePriority(.required, for: .horizontal)
 
         stack.orientation = .horizontal
         stack.alignment = .centerY
@@ -172,17 +189,28 @@ final class PillButton: NSControl {
         stack.addArrangedSubview(titleLabel)
         addSubview(stack)
 
+        let pad: CGFloat = title.isEmpty ? 4 : 12
+        leadingPadConstraint = stack.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor, constant: pad)
+        trailingPadConstraint = stack.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -pad)
+
         NSLayoutConstraint.activate([
             stack.centerXAnchor.constraint(equalTo: centerXAnchor),
             stack.centerYAnchor.constraint(equalTo: centerYAnchor),
-            stack.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor, constant: 12),
-            stack.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -12),
-            heightAnchor.constraint(greaterThanOrEqualToConstant: 32)
+            leadingPadConstraint,
+            trailingPadConstraint
         ])
 
+        setContentHuggingPriority(.required, for: .horizontal)
+        setContentCompressionResistancePriority(.required, for: .horizontal)
         setAccessibilityRole(.button)
         setAccessibilityLabel(title)
         applyStyle()
+    }
+
+    private func updateHorizontalPadding() {
+        let pad: CGFloat = titleLabel.isHidden ? 4 : 12
+        leadingPadConstraint.constant = pad
+        trailingPadConstraint.constant = -pad
     }
 
     required init?(coder: NSCoder) { fatalError() }

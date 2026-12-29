@@ -365,14 +365,14 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         if let pop = popoverView {
             state.updateSettings { $0.theme = .nebel }
             let host = NSWindow(
-                contentRect: NSRect(x: 120, y: 120, width: 344, height: 480),
+                contentRect: NSRect(x: 120, y: 120, width: 344, height: 508),
                 styleMask: [.borderless],
                 backing: .buffered,
                 defer: false
             )
             host.appearance = NSAppearance(named: .aqua)
             host.contentView = pop
-            pop.frame = NSRect(x: 0, y: 0, width: 344, height: 480)
+            pop.frame = NSRect(x: 0, y: 0, width: 344, height: 508)
             pop.layoutSubtreeIfNeeded()
             host.orderFrontRegardless()
             RunLoop.current.run(until: Date().addingTimeInterval(0.08))

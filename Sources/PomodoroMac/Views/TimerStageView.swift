@@ -219,8 +219,8 @@ final class TimerStageView: NSView {
         ringBox.addSubview(centerStack)
 
         NSLayoutConstraint.activate([
-            ringBox.widthAnchor.constraint(equalToConstant: 268),
-            ringBox.heightAnchor.constraint(equalToConstant: 268),
+            ringBox.widthAnchor.constraint(equalToConstant: 236),
+            ringBox.heightAnchor.constraint(equalToConstant: 236),
             ringView.leadingAnchor.constraint(equalTo: ringBox.leadingAnchor),
             ringView.trailingAnchor.constraint(equalTo: ringBox.trailingAnchor),
             ringView.topAnchor.constraint(equalTo: ringBox.topAnchor),
